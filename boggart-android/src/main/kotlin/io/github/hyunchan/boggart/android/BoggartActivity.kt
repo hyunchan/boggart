@@ -17,13 +17,12 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import io.github.hyunchan.boggart.android.ui.calldetail.CallDetailScreen
-import io.github.hyunchan.boggart.android.ui.calllist.CallListScreen
 import io.github.hyunchan.boggart.android.ui.common.BoggartStore
 import io.github.hyunchan.boggart.android.ui.common.BoggartTheme
 import io.github.hyunchan.boggart.android.ui.common.GlobalBoggartStore
 import io.github.hyunchan.boggart.android.ui.common.LocalBoggartStore
+import io.github.hyunchan.boggart.android.ui.home.HomeScreen
 import io.github.hyunchan.boggart.android.ui.prefs.PrefsFileScreen
-import io.github.hyunchan.boggart.android.ui.prefs.PrefsListScreen
 import io.github.hyunchan.boggart.android.ui.ruleedit.RuleEditScreen
 import io.github.hyunchan.boggart.android.ui.rulelist.RuleListScreen
 import kotlinx.coroutines.channels.Channel
@@ -31,7 +30,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 
 /**
- * Boggart 화면. 호출 목록 · 호출 상세/편집 · 규칙 목록 · 규칙 편집 · SharedPreferences를 내부 스택으로 오간다.
+ * Boggart 화면. 홈(네트워크·SharedPreferences 탭) · 호출 상세/편집 · 규칙 목록 · 규칙 편집 · SharedPreferences 파일을 내부 스택으로 오간다.
  * 화면이 쓰는 의존성을 조립하는 곳이기도 하다. 저장소 구현은 여기서만 정하고 화면에는 [LocalBoggartStore]로 내려 준다.
  */
 public class BoggartActivity : ComponentActivity() {
@@ -62,7 +61,7 @@ public class BoggartActivity : ComponentActivity() {
     internal companion object {
         private const val EXTRA_SCREEN = "io.github.hyunchan.boggart.SCREEN"
 
-        fun intent(context: Context, start: Screen = Screen.Calls): Intent =
+        fun intent(context: Context, start: Screen = Screen.Home()): Intent =
             Intent(context, BoggartActivity::class.java).apply {
                 putExtra(EXTRA_SCREEN, start.encode())
                 if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -70,8 +69,8 @@ public class BoggartActivity : ComponentActivity() {
             }
 
         private fun startScreens(intent: Intent?): List<Screen> {
-            val start = intent?.getStringExtra(EXTRA_SCREEN)?.let(Screen::decode) ?: Screen.Calls
-            return if (start == Screen.Calls) listOf(Screen.Calls) else listOf(Screen.Calls, start)
+            val start = intent?.getStringExtra(EXTRA_SCREEN)?.let(Screen::decode) ?: Screen.Home()
+            return if (start is Screen.Home) listOf(start) else listOf(Screen.Home(), start)
         }
     }
 }
@@ -108,12 +107,13 @@ private fun BoggartNavigation(start: List<Screen>, restarts: Flow<List<Screen>>,
         onBack = ::pop,
         entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
         entryProvider = entryProvider {
-            entry<Screen.Calls> {
-                CallListScreen(
+            entry<Screen.Home> { screen ->
+                HomeScreen(
+                    initialTab = screen.tab,
                     onBack = ::pop,
                     onOpenCall = { push(Screen.CallDetail(it)) },
                     onOpenRules = { push(Screen.Rules) },
-                    onOpenPrefs = { push(Screen.Prefs) },
+                    onOpenPrefsFile = { push(Screen.PrefsFile(it)) },
                 )
             }
             entry<Screen.CallDetail> { screen ->
@@ -121,7 +121,6 @@ private fun BoggartNavigation(start: List<Screen>, restarts: Flow<List<Screen>>,
             }
             entry<Screen.Rules> { RuleListScreen(onBack = ::pop, onOpenRule = { push(Screen.RuleEdit(it)) }) }
             entry<Screen.RuleEdit> { screen -> RuleEditScreen(screen.ruleId, onBack = ::pop) }
-            entry<Screen.Prefs> { PrefsListScreen(onBack = ::pop, onOpenFile = { push(Screen.PrefsFile(it)) }) }
             entry<Screen.PrefsFile> { screen -> PrefsFileScreen(screen.name, onBack = ::pop) }
         },
     )

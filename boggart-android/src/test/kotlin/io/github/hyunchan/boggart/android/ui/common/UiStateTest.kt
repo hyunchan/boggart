@@ -12,6 +12,7 @@ import io.github.hyunchan.boggart.RequestMatcher
 import io.github.hyunchan.boggart.Rule
 import io.github.hyunchan.boggart.android.Screen
 import io.github.hyunchan.boggart.android.ui.calllist.groupByEndpoint
+import io.github.hyunchan.boggart.android.ui.home.HomeTab
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -134,10 +135,17 @@ class UiStateTest {
 
     @Test
     fun `screen encoding round trip`() {
-        listOf(Screen.Calls, Screen.Rules, Screen.CallDetail(42), Screen.RuleEdit("a:b")).forEach {
+        listOf(
+            Screen.Home(),
+            Screen.Home(HomeTab.Storage),
+            Screen.Rules,
+            Screen.CallDetail(42),
+            Screen.RuleEdit("a:b"),
+            Screen.PrefsFile("com.example_preferences"),
+        ).forEach {
             assertEquals(it, Screen.decode(it.encode()))
         }
-        assertEquals(Screen.Calls, Screen.decode("call:nope"))
+        assertEquals(Screen.Home(), Screen.decode("call:nope"))
     }
 
     @Test

@@ -107,7 +107,7 @@ internal class OverlayController(
     private fun open(activity: Activity, target: OverlayCoordinator.Target?) {
         val screen = when (target) {
             is OverlayCoordinator.Target.Single -> Screen.CallDetail(target.exchangeId)
-            OverlayCoordinator.Target.List, null -> Screen.Calls
+            OverlayCoordinator.Target.List, null -> Screen.Home()
         }
         coordinator.dismiss()
         activity.startActivity(BoggartActivity.intent(activity, screen))

@@ -315,4 +315,6 @@
         <item quantity="other">%2$s의 키 %1$d개를 모두 지웁니다. 지운 뒤에도 원래대로 되돌릴 수 있습니다.</item>
     </plurals>
     <string name="boggart_prefs_cleared">파일을 비웠습니다</string>
+    <string name="boggart_tab_network">네트워크</string>
+    <string name="boggart_tab_storage">저장소</string>
 </resources>

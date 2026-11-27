@@ -4,9 +4,11 @@ import android.content.res.Configuration
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import io.github.hyunchan.boggart.android.ui.common.BoggartTheme
+import io.github.hyunchan.boggart.android.ui.home.HomeContent
+import io.github.hyunchan.boggart.android.ui.home.HomeTab
 import io.github.hyunchan.boggart.control.PrefValue
 
-private val PREVIEW_FILES = PrefsListState(
+private val PREVIEW_FILES = StorageState(
     loading = false,
     files = listOf(
         PrefsFileRow("com.example_preferences", 4, 0, encrypted = false),
@@ -30,10 +32,14 @@ private val PREVIEW_ENTRIES = PrefsFileState(
     ),
 )
 
-@Preview(name = "SharedPreferences 파일 · 라이트", widthDp = 380, heightDp = 560)
+@Preview(name = "홈 · 저장소 탭 · 라이트", widthDp = 380, heightDp = 560)
 @Composable
-private fun PrefsListPreview() {
-    BoggartTheme { PrefsListContent(PREVIEW_FILES, onBack = {}, onOpenFile = {}, onRestoreAll = {}) }
+private fun StoragePreview() {
+    BoggartTheme {
+        HomeContent(HomeTab.Storage, HomeTab.entries, onTab = {}, onBack = {}) { _, modifier ->
+            StorageContent(PREVIEW_FILES, onOpenFile = {}, onRestoreAll = {}, modifier = modifier)
+        }
+    }
 }
 
 @Preview(name = "SharedPreferences 키 · 라이트", widthDp = 380, heightDp = 720)

@@ -27,9 +27,9 @@ class PrefsViewModelsTest {
 
     @Test
     fun `list shows files with key and change counts`() = runTest {
-        val vm = PrefsListViewModel(store)
+        val vm = StorageViewModel(store)
         assertTrue(vm.state.value.loading)
-        vm.onIntent(PrefsListIntent.Refresh)
+        vm.onIntent(StorageIntent.Refresh)
         assertEquals(
             listOf(PrefsFileRow("secure", 2, 0, encrypted = true), PrefsFileRow("settings", 2, 0, encrypted = false)),
             vm.state.value.files,
@@ -37,7 +37,7 @@ class PrefsViewModelsTest {
 
         store.writePref("settings", "launches", PrefValue.IntValue(0))
         store.writePref("settings", "dark", null)
-        vm.onIntent(PrefsListIntent.Refresh)
+        vm.onIntent(StorageIntent.Refresh)
         assertEquals(2, vm.state.value.changedCount)
         assertEquals(PrefsFileRow("settings", 1, 2, encrypted = false), vm.state.value.files[1])
     }
@@ -45,8 +45,8 @@ class PrefsViewModelsTest {
     @Test
     fun `turned off shows nothing`() = runTest {
         store.prefsEnabled = false
-        val vm = PrefsListViewModel(store)
-        vm.onIntent(PrefsListIntent.Refresh)
+        val vm = StorageViewModel(store)
+        vm.onIntent(StorageIntent.Refresh)
         assertFalse(vm.state.value.loading)
         assertEquals(emptyList(), vm.state.value.files)
     }
@@ -120,11 +120,11 @@ class PrefsViewModelsTest {
     fun `restore all puts every file back`() = runTest {
         store.writePref("settings", "launches", PrefValue.IntValue(0))
         store.clearPrefs("settings")
-        val vm = PrefsListViewModel(store)
-        vm.onIntent(PrefsListIntent.Refresh)
+        val vm = StorageViewModel(store)
+        vm.onIntent(StorageIntent.Refresh)
         assertEquals(2, vm.state.value.changedCount)
 
-        vm.onIntent(PrefsListIntent.RestoreAll)
+        vm.onIntent(StorageIntent.RestoreAll)
         assertEquals(R.string.boggart_riddikulus_done, (vm.effects.first() as UiEffect.Message).message.res)
         assertEquals(0, vm.state.value.changedCount)
         assertEquals(

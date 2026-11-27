@@ -45,7 +45,6 @@ import io.github.hyunchan.boggart.Mode
 import io.github.hyunchan.boggart.android.R
 import io.github.hyunchan.boggart.android.ui.common.BackButton
 import io.github.hyunchan.boggart.android.ui.common.BoggartFace
-import io.github.hyunchan.boggart.android.ui.common.LocalBoggartStore
 import io.github.hyunchan.boggart.android.ui.common.ModeBanner
 import io.github.hyunchan.boggart.android.ui.common.ModeButton
 import io.github.hyunchan.boggart.android.ui.common.ProvenanceBadge
@@ -55,110 +54,95 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** 호출 목록 화면. ViewModel을 만들고 상태 구독만 맡는다. 그리기는 [CallListContent]가 한다. */
+/** 홈의 네트워크 탭. ViewModel을 만들고 상태 구독만 맡는다. 그리기는 [CallListContent]가 한다. */
 @Composable
 internal fun CallListScreen(
-    onBack: () -> Unit,
     onOpenCall: (Long) -> Unit,
     onOpenRules: () -> Unit,
-    onOpenPrefs: () -> Unit,
+    modifier: Modifier = Modifier,
     viewModel: CallListViewModel = storeViewModel(::CallListViewModel),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    // SharedPreferences를 끈 설치(preferences = false)에는 메뉴를 두지 않는다.
-    val prefsAvailable = LocalBoggartStore.current.prefs != null
     CallListContent(
         exchanges = state.exchanges,
         mode = state.mode,
         activeRules = state.activeRules,
         onOpenCall = onOpenCall,
-        onBack = onBack,
         onOpenRules = onOpenRules,
-        onOpenPrefs = onOpenPrefs.takeIf { prefsAvailable },
         onMode = { viewModel.onIntent(CallListIntent.SetMode(it)) },
         onClear = { viewModel.onIntent(CallListIntent.Clear) },
+        modifier = modifier,
     )
 }
 
-/** 호출 목록의 모양. 상태를 받지 않으므로 미리보기에서 그대로 쓴다. */
+/**
+ * 네트워크 탭의 모양. 툴바는 홈이 그리고, 여기서는 네트워크 조작 줄(모드·규칙)과 호출 목록만 그린다.
+ * 상태를 받지 않으므로 미리보기에서 그대로 쓴다.
+ */
 @Composable
 internal fun CallListContent(
     exchanges: List<Exchange>,
     mode: Mode,
     activeRules: Int,
-    onBack: () -> Unit,
     onOpenCall: (Long) -> Unit,
     onOpenRules: () -> Unit,
     onMode: (Mode) -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
-    onOpenPrefs: (() -> Unit)? = null,
 ) {
     val groups = remember(exchanges) { groupByEndpoint(exchanges) }
-
-    // 맨 위에서는 본문과 같은 색으로 평평하다가, 내용이 밑으로 지나가면 surfaceContainer로 바뀌어 경계를 드러낸다.
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-    Scaffold(
-        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            TopAppBar(
-                scrollBehavior = scrollBehavior,
-                title = { Text(stringResource(R.string.boggart_app_name), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                // 첫 화면이지만 버블에서 들어온 사용자가 앱으로 돌아갈 길을 화면에서도 보이게 한다.
-                navigationIcon = { BackButton(onBack) },
-                actions = {
-                    ModeButton(mode, onMode)
-                    TextButton(onClick = onOpenRules) { Text(stringResource(R.string.boggart_rules_count, activeRules)) }
-                    if (onOpenPrefs != null) MoreMenu(onOpenPrefs)
-                },
-            )
-        },
-    ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            ModeBanner(mode)
-            if (groups.isEmpty()) {
-                // 처음 여는 사람이 보는 자리라 보가트 얼굴로 이 화면이 무엇인지 보인다.
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 48.dp),
+    Column(modifier = modifier.fillMaxSize()) {
+        // 모드와 규칙은 네트워크 영역의 설정이라 툴바가 아니라 이 탭 안에 둔다.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        ) {
+            ModeButton(mode, onMode)
+            TextButton(onClick = onOpenRules) { Text(stringResource(R.string.boggart_rules_count, activeRules)) }
+        }
+        ModeBanner(mode)
+        if (groups.isEmpty()) {
+            // 처음 여는 사람이 보는 자리라 보가트 얼굴로 이 화면이 무엇인지 보인다.
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 48.dp),
+            ) {
+                BoggartFace(Modifier.size(64.dp))
+                Text(
+                    stringResource(R.string.boggart_no_calls),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            return@Column
+        }
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    BoggartFace(Modifier.size(64.dp))
+                    Text(pluralStringResource(R.plurals.boggart_call_count, exchanges.size, exchanges.size), style = MaterialTheme.typography.labelMedium)
+                    TextButton(onClick = onClear) { Text(stringResource(R.string.boggart_clear_log)) }
+                }
+            }
+            groups.forEach { group ->
+                item(key = "group:${group.key}") {
                     Text(
-                        stringResource(R.string.boggart_no_calls),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
+                        "${group.key}  (${group.exchanges.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
                     )
                 }
-                return@Column
-            }
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(pluralStringResource(R.plurals.boggart_call_count, exchanges.size, exchanges.size), style = MaterialTheme.typography.labelMedium)
-                        TextButton(onClick = onClear) { Text(stringResource(R.string.boggart_clear_log)) }
-                    }
-                }
-                groups.forEach { group ->
-                    item(key = "group:${group.key}") {
-                        Text(
-                            "${group.key}  (${group.exchanges.size})",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
-                        )
-                    }
-                    items(group.exchanges, key = { "call:${it.id}" }) { exchange ->
-                        ExchangeRow(exchange) { onOpenCall(exchange.id) }
-                        HorizontalDivider()
-                    }
+                items(group.exchanges, key = { "call:${it.id}" }) { exchange ->
+                    ExchangeRow(exchange) { onOpenCall(exchange.id) }
+                    HorizontalDivider()
                 }
             }
         }
@@ -200,20 +184,3 @@ private fun ExchangeRow(exchange: Exchange, onClick: () -> Unit) {
 
 internal fun formatTime(timestampMs: Long): String =
     SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(timestampMs))
-
-/** 호출·규칙 밖의 도구로 가는 메뉴. 지금은 SharedPreferences 하나다. */
-@Composable
-private fun MoreMenu(onOpenPrefs: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }) {
-            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.boggart_more))
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text(stringResource(R.string.boggart_prefs_title)) }, onClick = {
-                open = false
-                onOpenPrefs()
-            })
-        }
-    }
-}

@@ -62,67 +62,56 @@ import io.github.hyunchan.boggart.android.ui.common.PrefKeyError
 import io.github.hyunchan.boggart.android.ui.common.storeViewModel
 import io.github.hyunchan.boggart.control.PrefValue
 
-/** SharedPreferences 파일 목록 화면. 화면이 보일 때마다 다시 읽는다. */
+/** 홈의 저장소 탭. 저장 방식별 섹션에 파일을 나열한다. 탭이 보일 때와 화면에 돌아올 때마다 다시 읽는다. */
 @Composable
-internal fun PrefsListScreen(
-    onBack: () -> Unit,
+internal fun StorageScreen(
     onOpenFile: (String) -> Unit,
-    viewModel: PrefsListViewModel = storeViewModel(::PrefsListViewModel),
+    snackbar: SnackbarHostState,
+    modifier: Modifier = Modifier,
+    viewModel: StorageViewModel = storeViewModel(::StorageViewModel),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val snackbar = remember { SnackbarHostState() }
     CollectEffects(viewModel.effects, snackbar)
+    // 탭을 고르면 이 composable이 새로 들어오며 바로 한 번 불린다.
     LifecycleResumeEffect(viewModel) {
-        viewModel.onIntent(PrefsListIntent.Refresh)
+        viewModel.onIntent(StorageIntent.Refresh)
         onPauseOrDispose {}
     }
-    PrefsListContent(
+    StorageContent(
         state,
-        snackbar = snackbar,
-        onBack = onBack,
         onOpenFile = onOpenFile,
-        onRestoreAll = { viewModel.onIntent(PrefsListIntent.RestoreAll) },
+        onRestoreAll = { viewModel.onIntent(StorageIntent.RestoreAll) },
+        modifier = modifier,
     )
 }
 
+/**
+ * 저장소 탭의 모양. 툴바는 홈이 그린다. 바뀐 값 띠와 모두 되돌리기는 저장 방식과 무관하게 하나다.
+ * 섹션 제목은 개발자가 저장 방식을 알아보도록 기술 이름을 그대로 쓴다.
+ */
 @Composable
-internal fun PrefsListContent(
-    state: PrefsListState,
-    onBack: () -> Unit,
+internal fun StorageContent(
+    state: StorageState,
     onOpenFile: (String) -> Unit,
     onRestoreAll: () -> Unit,
     modifier: Modifier = Modifier,
-    snackbar: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     var confirmRestore by remember { mutableStateOf(false) }
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-    Scaffold(
-        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            TopAppBar(
-                scrollBehavior = scrollBehavior,
-                title = { Text(stringResource(R.string.boggart_prefs_title)) },
-                navigationIcon = { BackButton(onBack) },
+    Column(modifier = modifier.fillMaxSize()) {
+        if (state.changedCount > 0) {
+            Notice(
+                pluralStringResource(R.plurals.boggart_prefs_changed_banner, state.changedCount, state.changedCount),
+                action = stringResource(R.string.boggart_prefs_restore_all) to { confirmRestore = true },
             )
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            if (state.changedCount > 0) {
-                Notice(
-                    pluralStringResource(R.plurals.boggart_prefs_changed_banner, state.changedCount, state.changedCount),
-                    action = stringResource(R.string.boggart_prefs_restore_all) to { confirmRestore = true },
-                )
-            }
+        }
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            item(key = "section:sharedPreferences") { SectionHeader(stringResource(R.string.boggart_prefs_title)) }
             if (!state.loading && state.files.isEmpty()) {
-                EmptyMessage(stringResource(R.string.boggart_prefs_empty))
-                return@Column
+                item(key = "empty:sharedPreferences") { EmptyMessage(stringResource(R.string.boggart_prefs_empty)) }
             }
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(state.files, key = { it.name }) { file ->
-                    FileRow(file, onClick = { onOpenFile(file.name) })
-                    HorizontalDivider()
-                }
+            items(state.files, key = { "prefs:${it.name}" }) { file ->
+                FileRow(file, onClick = { onOpenFile(file.name) })
+                HorizontalDivider()
             }
         }
     }
@@ -527,5 +516,16 @@ private fun EmptyMessage(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 48.dp),
+    )
+}
+
+/** 저장소 탭의 저장 방식 섹션 제목. 호출 목록의 엔드포인트 묶음 제목과 같은 모양이다. */
+@Composable
+private fun SectionHeader(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
     )
 }

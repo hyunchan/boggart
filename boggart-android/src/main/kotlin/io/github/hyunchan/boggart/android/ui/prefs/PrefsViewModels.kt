@@ -21,32 +21,32 @@ import kotlinx.coroutines.launch
 /** 파일 목록의 한 줄. [changedCount]는 Boggart가 바꾼 키 수(지운 키 포함). */
 internal data class PrefsFileRow(val name: String, val keyCount: Int, val changedCount: Int, val encrypted: Boolean)
 
-internal data class PrefsListState(
+internal data class StorageState(
     val loading: Boolean = true,
     val files: List<PrefsFileRow> = emptyList(),
     val changedCount: Int = 0,
 )
 
-internal sealed interface PrefsListIntent {
+internal sealed interface StorageIntent {
     /** 화면에 돌아올 때마다 다시 읽는다. 앱이 그 사이 값을 바꿨을 수 있다. */
-    data object Refresh : PrefsListIntent
+    data object Refresh : StorageIntent
 
     /** Boggart가 바꾼 값을 모두 원래대로(리디큘러스). */
-    data object RestoreAll : PrefsListIntent
+    data object RestoreAll : StorageIntent
 }
 
-/** SharedPreferences 파일 목록. 값은 흐름이 아니라 파일이라, 화면이 보일 때와 편집 뒤에 다시 읽는다. */
-internal class PrefsListViewModel(private val store: BoggartStore) : ViewModel() {
+/** 저장소 탭(지금은 SharedPreferences 파일 목록). 값은 흐름이 아니라 파일이라, 화면이 보일 때와 편집 뒤에 다시 읽는다. */
+internal class StorageViewModel(private val store: BoggartStore) : ViewModel() {
     private val effectChannel = Channel<UiEffect>(Channel.BUFFERED)
     val effects: Flow<UiEffect> = effectChannel.receiveAsFlow()
 
-    private val mutableState = MutableStateFlow(PrefsListState())
-    val state: StateFlow<PrefsListState> = mutableState.asStateFlow()
+    private val mutableState = MutableStateFlow(StorageState())
+    val state: StateFlow<StorageState> = mutableState.asStateFlow()
 
-    fun onIntent(intent: PrefsListIntent) {
+    fun onIntent(intent: StorageIntent) {
         when (intent) {
-            PrefsListIntent.Refresh -> viewModelScope.launch { load() }
-            PrefsListIntent.RestoreAll -> viewModelScope.launch {
+            StorageIntent.Refresh -> viewModelScope.launch { load() }
+            StorageIntent.RestoreAll -> viewModelScope.launch {
                 try {
                     store.restoreAllPrefs()
                     effectChannel.send(UiEffect.Message(UiMessage(R.string.boggart_riddikulus_done, emptyList())))
@@ -69,7 +69,7 @@ internal class PrefsListViewModel(private val store: BoggartStore) : ViewModel()
                 val values = editor.read(name)
                 PrefsFileRow(name, values.size, changedPerFile[name] ?: 0, PrefsEditor.isEncrypted(values))
             }
-            mutableState.value = PrefsListState(loading = false, files = rows, changedCount = changes.size)
+            mutableState.value = StorageState(loading = false, files = rows, changedCount = changes.size)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

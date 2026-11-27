@@ -89,15 +89,11 @@ internal fun ModeBanner(mode: Mode, modifier: Modifier = Modifier) {
     )
 }
 
-/** 상단 바의 모드 버튼. 누르면 바텀시트에서 모드를 고른다. 모드는 언제든 되돌릴 수 있어 확인 단계 없이 누르면 바로 적용한다. */
+/** 네트워크 탭의 모드 버튼. 누르면 바텀시트에서 모드를 고른다. 모드는 언제든 되돌릴 수 있어 확인 단계 없이 누르면 바로 적용한다. */
 @Composable
 internal fun ModeButton(mode: Mode, onMode: (Mode) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    // 상단 바 폭이 좁아 "모드:" 없이 모드 이름만 보이고, 화면 읽기에는 "모드: …"로 읽힌다.
-    val description = stringResource(R.string.boggart_mode, mode.label())
-    TextButton(onClick = { open = true }, modifier = Modifier.semantics { contentDescription = description }) {
-        Text(mode.label(), maxLines = 1)
-    }
+    TextButton(onClick = { open = true }) { Text(stringResource(R.string.boggart_mode, mode.label()), maxLines = 1) }
     if (open) ModeSheet(mode, onMode) { open = false }
 }
 

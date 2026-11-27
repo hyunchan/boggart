@@ -339,4 +339,6 @@
         <item quantity="other">All %1$d keys in %2$s will be deleted. You can restore them afterwards.</item>
     </plurals>
     <string name="boggart_prefs_cleared">File cleared</string>
+    <string name="boggart_tab_network">Network</string>
+    <string name="boggart_tab_storage">Storage</string>
 </resources>
