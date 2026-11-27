@@ -30,6 +30,9 @@ internal data class PrefsListState(
 internal sealed interface PrefsListIntent {
     /** 화면에 돌아올 때마다 다시 읽는다. 앱이 그 사이 값을 바꿨을 수 있다. */
     data object Refresh : PrefsListIntent
+
+    /** Boggart가 바꾼 값을 모두 원래대로(리디큘러스). */
+    data object RestoreAll : PrefsListIntent
 }
 
 /** SharedPreferences 파일 목록. 값은 흐름이 아니라 파일이라, 화면이 보일 때와 편집 뒤에 다시 읽는다. */
@@ -43,6 +46,17 @@ internal class PrefsListViewModel(private val store: BoggartStore) : ViewModel()
     fun onIntent(intent: PrefsListIntent) {
         when (intent) {
             PrefsListIntent.Refresh -> viewModelScope.launch { load() }
+            PrefsListIntent.RestoreAll -> viewModelScope.launch {
+                try {
+                    store.restoreAllPrefs()
+                    effectChannel.send(UiEffect.Message(UiMessage(R.string.boggart_riddikulus_done, emptyList())))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    effectChannel.send(UiEffect.Message(UiMessage(R.string.boggart_prefs_failed, listOf(e.message.orEmpty()))))
+                }
+                load()
+            }
         }
     }
 
@@ -67,8 +81,9 @@ internal class PrefsListViewModel(private val store: BoggartStore) : ViewModel()
 
 /**
  * 키 한 줄. [changed]면 Boggart가 바꾼 키이고 [original]은 바꾸기 전 값이다(null이면 원래 없던 키).
+ * [value]가 null이면 Boggart가 지운 키다. 되돌릴 수 있게 목록에 남긴다.
  */
-internal data class PrefEntry(val key: String, val value: PrefValue, val changed: Boolean = false, val original: PrefValue? = null)
+internal data class PrefEntry(val key: String, val value: PrefValue?, val changed: Boolean = false, val original: PrefValue? = null)
 
 internal data class PrefsFileState(
     val name: String,
@@ -81,6 +96,9 @@ internal sealed interface PrefsFileIntent {
     data object Refresh : PrefsFileIntent
     data class Save(val key: String, val value: PrefValue) : PrefsFileIntent
     data class Delete(val key: String) : PrefsFileIntent
+    data class Add(val key: String, val value: PrefValue) : PrefsFileIntent
+    data class Restore(val key: String) : PrefsFileIntent
+    data object Clear : PrefsFileIntent
 }
 
 /** SharedPreferences 파일 하나의 키와 편집. 쓰기는 앱에 바로 반영되므로 저장 단계가 따로 없다. */
@@ -112,6 +130,21 @@ internal class PrefsFileViewModel(private val name: String, private val store: B
                     message(R.string.boggart_prefs_deleted)
                 }
             }
+            is PrefsFileIntent.Add -> onIntent(PrefsFileIntent.Save(intent.key, intent.value))
+            is PrefsFileIntent.Restore -> viewModelScope.launch {
+                guarded {
+                    store.restorePref(name, intent.key)
+                    load()
+                    message(R.string.boggart_prefs_restored)
+                }
+            }
+            PrefsFileIntent.Clear -> viewModelScope.launch {
+                guarded {
+                    store.clearPrefs(name)
+                    load()
+                    message(R.string.boggart_prefs_cleared)
+                }
+            }
         }
     }
 
@@ -119,13 +152,13 @@ internal class PrefsFileViewModel(private val name: String, private val store: B
         val editor = store.prefs ?: return mutableState.update { it.copy(loading = false) }
         val values = editor.read(name)
         val originals = editor.changes().filter { it.file == name }.associate { it.key to it.original }
+        // Boggart가 지운 키(원래 있었고 지금 없는 키)도 되돌릴 수 있게 줄로 남긴다.
+        val keys = (values.keys + originals.filterValues { it != null }.keys).toSortedSet()
         mutableState.value = PrefsFileState(
             name = name,
             loading = false,
             encrypted = PrefsEditor.isEncrypted(values),
-            entries = values.toSortedMap().map { (key, value) ->
-                PrefEntry(key, value, changed = key in originals, original = originals[key])
-            },
+            entries = keys.map { key -> PrefEntry(key, values[key], changed = key in originals, original = originals[key]) },
         )
     }
 

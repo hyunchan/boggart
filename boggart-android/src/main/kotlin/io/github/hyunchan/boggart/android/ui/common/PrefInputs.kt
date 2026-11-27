@@ -5,8 +5,28 @@ import io.github.hyunchan.boggart.control.PrefValue
 /** 값 편집 입력이 그 타입에 맞지 않는 이유. 문구는 화면이 리소스에서 고른다. */
 internal enum class PrefInputError { NotInt, NotLong, NotFloat }
 
+/** 새 키 이름이 쓸 수 없는 이유. */
+internal enum class PrefKeyError { Empty, Exists }
+
 /** SharedPreferences 값과 편집 입력 텍스트 사이의 변환. 화면과 무관한 순수 함수라 JVM 테스트로 검증한다. */
 internal object PrefInputs {
+    /** 새 키를 만들 때 [typeName] 타입의 빈 값. 입력 형식(키보드·검사)을 고르는 데 쓴다. */
+    fun blank(typeName: String): PrefValue = when (typeName) {
+        "int" -> PrefValue.IntValue(0)
+        "long" -> PrefValue.LongValue(0)
+        "float" -> PrefValue.FloatValue(0f)
+        "boolean" -> PrefValue.BooleanValue(false)
+        "stringSet" -> PrefValue.StringSetValue(emptySet())
+        else -> PrefValue.StringValue("")
+    }
+
+    /** 새 키 이름이 쓸 수 없는 이유. 쓸 수 있으면 null. */
+    fun keyError(key: String, existing: Collection<String>): PrefKeyError? = when {
+        key.isEmpty() -> PrefKeyError.Empty
+        key in existing -> PrefKeyError.Exists
+        else -> null
+    }
+
     /** 편집을 시작할 때의 텍스트. stringSet은 한 줄에 항목 하나(정렬). */
     fun text(value: PrefValue): String = when (value) {
         is PrefValue.StringValue -> value.value

@@ -240,6 +240,16 @@ class BoggartControlPrefsTest {
     }
 
     @Test
+    fun `restore one key leaves the others changed`() = runTest {
+        ok("PUT", "/prefs/settings/launches", """{"value":0}""")
+        ok("DELETE", "/prefs/settings/dark")
+        assertEquals(PrefChange("settings", "dark", PrefValue.BooleanValue(true), null), editor.restore("settings", "dark"))
+        assertEquals(PrefValue.BooleanValue(true), prefs.files.getValue("settings")["dark"])
+        assertEquals(listOf("launches"), editor.changes().map { it.key })
+        assertEquals(null, editor.restore("settings", "name"))
+    }
+
+    @Test
     fun `clearing a file keeps a created key recorded as new`() = runTest {
         ok("PUT", "/prefs/settings/token", """{"type":"string","value":"x"}""")
         ok("DELETE", "/prefs/settings")

@@ -108,6 +108,14 @@ internal class FakeBoggartStore(exchanges: List<Exchange> = emptyList()) : Bogga
 
     override suspend fun writePref(file: String, key: String, value: PrefValue?) = checkNotNull(prefs).write(file, key, value)
 
+    override suspend fun clearPrefs(file: String) = checkNotNull(prefs).clear(file)
+
+    override suspend fun restorePref(file: String, key: String) {
+        checkNotNull(prefs).restore(file, key)
+    }
+
+    override suspend fun restoreAllPrefs(): Int = checkNotNull(prefs).restore().size
+
     private fun List<Rule>.upsert(rule: Rule): List<Rule> {
         val index = indexOfFirst { it.id == rule.id }
         return if (index < 0) this + rule else toMutableList().also { it[index] = rule }

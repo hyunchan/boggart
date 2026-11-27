@@ -321,4 +321,22 @@
     <string name="boggart_prefs_saved_hint">Saved. A value the app reads only when it starts takes effect after a restart.</string>
     <string name="boggart_prefs_deleted">Key deleted</string>
     <string name="boggart_prefs_failed">Couldn\'t change the value: %1$s</string>
+    <string name="boggart_prefs_restore_all">Restore all</string>
+    <plurals name="boggart_prefs_restore_all_message">
+        <item quantity="one">The value Boggart changed goes back to what it was. Anything the app wrote to that key since then is overwritten too.</item>
+        <item quantity="other">The %d values Boggart changed go back to what they were. Anything the app wrote to those keys since then is overwritten too.</item>
+    </plurals>
+    <string name="boggart_prefs_restore">Restore</string>
+    <string name="boggart_prefs_restored">Restored</string>
+    <string name="boggart_prefs_deleted_row">Deleted by Boggart</string>
+    <string name="boggart_prefs_add_key">Add key</string>
+    <string name="boggart_prefs_key">Key</string>
+    <string name="boggart_prefs_error_key_exists">This key already exists.</string>
+    <string name="boggart_prefs_clear_file">Clear file</string>
+    <string name="boggart_prefs_clear_file_title">Clear this file?</string>
+    <plurals name="boggart_prefs_clear_file_message">
+        <item quantity="one">The 1 key in %2$s will be deleted. You can restore it afterwards.</item>
+        <item quantity="other">All %1$d keys in %2$s will be deleted. You can restore them afterwards.</item>
+    </plurals>
+    <string name="boggart_prefs_cleared">File cleared</string>
 </resources>

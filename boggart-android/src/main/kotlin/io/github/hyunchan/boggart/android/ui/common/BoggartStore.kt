@@ -112,6 +112,15 @@ internal interface BoggartStore {
 
     /** [prefs]에 쓴다. null이면 지운다. 화면을 떠나도 끝까지 쓴다. */
     suspend fun writePref(file: String, key: String, value: PrefValue?)
+
+    /** [file]의 키를 모두 지운다. 되돌릴 수 있게 기록된다. */
+    suspend fun clearPrefs(file: String)
+
+    /** Boggart가 바꾼 키 하나를 원래 값으로. */
+    suspend fun restorePref(file: String, key: String)
+
+    /** Boggart가 바꾼 값을 모두 원래대로. 되돌린 키 수. */
+    suspend fun restoreAllPrefs(): Int
 }
 
 /** [rules] 중 순차 응답 규칙의 다음 단계. id가 겹치면 엔진이 먼저 보는 규칙을 따른다. */
@@ -194,9 +203,15 @@ internal object GlobalBoggartStore : BoggartStore {
 
     override val prefs: PrefsEditor? get() = BoggartAndroid.prefsEditor
 
-    override suspend fun writePref(file: String, key: String, value: PrefValue?) = outliving {
-        checkNotNull(prefs) { "SharedPreferences access is turned off" }.write(file, key, value)
-    }
+    override suspend fun writePref(file: String, key: String, value: PrefValue?) = outliving { editor().write(file, key, value) }
+
+    override suspend fun clearPrefs(file: String) = outliving { editor().clear(file) }
+
+    override suspend fun restorePref(file: String, key: String) = outliving { editor().restore(file, key) }.let { }
+
+    override suspend fun restoreAllPrefs(): Int = outliving { editor().restore().size }
+
+    private fun editor(): PrefsEditor = checkNotNull(prefs) { "SharedPreferences access is turned off" }
 
     override fun resetSequence(ruleId: String) {
         Boggart.engine.resetSequence(ruleId)

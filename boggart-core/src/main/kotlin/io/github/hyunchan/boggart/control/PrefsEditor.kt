@@ -101,6 +101,19 @@ public class PrefsEditor(
         restored
     }
 
+    /** 키 하나를 원래 값으로 되돌리고 그 기록을 지운다. Boggart가 바꾸지 않은 키면 null. */
+    public suspend fun restore(file: String, key: String): PrefChange? = mutex.withLock {
+        val journal = journal()
+        val id = file to key
+        if (id !in journal) return@withLock null
+        val original = journal.getValue(id)
+        val current = store.read(file)[key]
+        if (current != original) store.write(file, key, original)
+        journal.remove(id)
+        persist(journal)
+        PrefChange(file, key, original, current)
+    }
+
     private suspend fun journal(): LinkedHashMap<Pair<String, String>, PrefValue?> =
         originals ?: decode(loadJournal()).also { originals = it }
 

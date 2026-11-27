@@ -74,11 +74,12 @@ class PrefsViewModelsTest {
     }
 
     @Test
-    fun `delete removes the key`() = runTest {
+    fun `delete removes the key but keeps a row to restore it`() = runTest {
         val vm = PrefsFileViewModel("settings", store)
         vm.onIntent(PrefsFileIntent.Delete("dark"))
         assertEquals(R.string.boggart_prefs_deleted, vm.nextMessage())
-        assertEquals(listOf("launches"), vm.state.value.entries.map { it.key })
+        assertEquals(PrefEntry("dark", null, changed = true, original = PrefValue.BooleanValue(false)), vm.state.value.entries[0])
+        assertEquals(mapOf<String, PrefValue>("launches" to PrefValue.IntValue(3)), store.prefsFiles.getValue("settings"))
     }
 
     @Test
@@ -86,5 +87,49 @@ class PrefsViewModelsTest {
         val vm = PrefsFileViewModel("secure", store)
         vm.onIntent(PrefsFileIntent.Refresh)
         assertTrue(vm.state.value.encrypted)
+    }
+
+    @Test
+    fun `a key deleted by Boggart stays listed and can be restored`() = runTest {
+        val vm = PrefsFileViewModel("settings", store)
+        vm.onIntent(PrefsFileIntent.Delete("launches"))
+        vm.nextMessage()
+        assertEquals(PrefEntry("launches", null, changed = true, original = PrefValue.IntValue(3)), vm.state.value.entries[1])
+
+        vm.onIntent(PrefsFileIntent.Restore("launches"))
+        assertEquals(R.string.boggart_prefs_restored, vm.nextMessage())
+        assertEquals(PrefEntry("launches", PrefValue.IntValue(3)), vm.state.value.entries[1])
+    }
+
+    @Test
+    fun `add a key and clear the file`() = runTest {
+        val vm = PrefsFileViewModel("settings", store)
+        vm.onIntent(PrefsFileIntent.Add("token", PrefValue.StringValue("expired")))
+        vm.nextMessage()
+        assertEquals(PrefEntry("token", PrefValue.StringValue("expired"), changed = true, original = null), vm.state.value.entries[2])
+
+        vm.onIntent(PrefsFileIntent.Clear)
+        assertEquals(R.string.boggart_prefs_cleared, vm.nextMessage())
+        // 원래 있던 두 키는 지움으로 남고, Boggart가 만든 키는 사라진다.
+        assertEquals(listOf("dark", "launches"), vm.state.value.entries.map { it.key })
+        assertTrue(vm.state.value.entries.all { it.value == null })
+        assertTrue(store.prefsFiles.getValue("settings").isEmpty())
+    }
+
+    @Test
+    fun `restore all puts every file back`() = runTest {
+        store.writePref("settings", "launches", PrefValue.IntValue(0))
+        store.clearPrefs("settings")
+        val vm = PrefsListViewModel(store)
+        vm.onIntent(PrefsListIntent.Refresh)
+        assertEquals(2, vm.state.value.changedCount)
+
+        vm.onIntent(PrefsListIntent.RestoreAll)
+        assertEquals(R.string.boggart_riddikulus_done, (vm.effects.first() as UiEffect.Message).message.res)
+        assertEquals(0, vm.state.value.changedCount)
+        assertEquals(
+            mapOf<String, PrefValue>("dark" to PrefValue.BooleanValue(false), "launches" to PrefValue.IntValue(3)),
+            store.prefsFiles.getValue("settings"),
+        )
     }
 }

@@ -319,7 +319,7 @@ Pass `since` to `/calls/wait` so that a call made before the wait starts isn't m
 
 ### Changing SharedPreferences
 
-Remote control can also read and change the app's SharedPreferences, so you can put the app into a state without reinstalling it or clearing its data. In the app, open them from ⋮ → **SharedPreferences** on the calls screen: tap a key to edit it, or flip a boolean with its switch. Boggart edits through the same `SharedPreferences` instance the app uses, so the app's change listeners are called and nothing has to restart. A value the app reads only once at startup takes effect after you restart the app.
+Remote control can also read and change the app's SharedPreferences, so you can put the app into a state without reinstalling it or clearing its data. In the app, open them from ⋮ → **SharedPreferences** on the calls screen: tap a key to edit, delete or restore it, flip a boolean with its switch, and add a key or clear the file from ⋮. **Restore all** at the top puts back everything Boggart changed. Boggart edits through the same `SharedPreferences` instance the app uses, so the app's change listeners are called and nothing has to restart. A value the app reads only once at startup takes effect after you restart the app.
 
 | Command | What it does |
 |---|---|

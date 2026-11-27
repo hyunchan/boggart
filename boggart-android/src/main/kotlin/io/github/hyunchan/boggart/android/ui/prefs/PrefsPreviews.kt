@@ -11,9 +11,9 @@ private val PREVIEW_FILES = PrefsListState(
     files = listOf(
         PrefsFileRow("com.example_preferences", 4, 0, encrypted = false),
         PrefsFileRow("secure_session", 3, 0, encrypted = true),
-        PrefsFileRow("settings", 6, 2, encrypted = false),
+        PrefsFileRow("settings", 6, 3, encrypted = false),
     ),
-    changedCount = 2,
+    changedCount = 3,
 )
 
 private val PREVIEW_ENTRIES = PrefsFileState(
@@ -22,6 +22,7 @@ private val PREVIEW_ENTRIES = PrefsFileState(
     entries = listOf(
         PrefEntry("dark_mode", PrefValue.BooleanValue(true)),
         PrefEntry("hide_completed", PrefValue.BooleanValue(true), changed = true, original = null),
+        PrefEntry("last_seen_version", null, changed = true, original = PrefValue.StringValue("0.5.0")),
         PrefEntry("last_sync_at", PrefValue.LongValue(1_764_201_600_000)),
         PrefEntry("launch_count", PrefValue.IntValue(42), changed = true, original = PrefValue.IntValue(6)),
         PrefEntry("seen_tips", PrefValue.StringSetValue(setOf("filters", "swipe"))),
@@ -32,13 +33,13 @@ private val PREVIEW_ENTRIES = PrefsFileState(
 @Preview(name = "SharedPreferences 파일 · 라이트", widthDp = 380, heightDp = 560)
 @Composable
 private fun PrefsListPreview() {
-    BoggartTheme { PrefsListContent(PREVIEW_FILES, onBack = {}, onOpenFile = {}) }
+    BoggartTheme { PrefsListContent(PREVIEW_FILES, onBack = {}, onOpenFile = {}, onRestoreAll = {}) }
 }
 
 @Preview(name = "SharedPreferences 키 · 라이트", widthDp = 380, heightDp = 720)
 @Composable
 private fun PrefsFilePreview() {
-    BoggartTheme { PrefsFileContent(PREVIEW_ENTRIES, onBack = {}, onSave = { _, _ -> }, onDelete = {}) }
+    BoggartTheme { PrefsFileContent(PREVIEW_ENTRIES, onBack = {}, onIntent = {}) }
 }
 
 @Preview(name = "SharedPreferences 키 · 다크 · 암호화", widthDp = 380, heightDp = 480, uiMode = Configuration.UI_MODE_NIGHT_YES)
@@ -56,8 +57,7 @@ private fun PrefsFileEncryptedPreview() {
                 ),
             ),
             onBack = {},
-            onSave = { _, _ -> },
-            onDelete = {},
+            onIntent = {},
         )
     }
 }

@@ -36,4 +36,13 @@ class PrefInputsTest {
         assertEquals("true", PrefInputs.preview(PrefValue.BooleanValue(true)))
         assertEquals("[a, b]", PrefInputs.preview(PrefValue.StringSetValue(setOf("b", "a"))))
     }
+
+    @Test
+    fun `new keys need a name that isn't taken`() {
+        assertEquals(PrefKeyError.Empty, PrefInputs.keyError("", listOf("a")))
+        assertEquals(PrefKeyError.Exists, PrefInputs.keyError("a", listOf("a")))
+        assertEquals(null, PrefInputs.keyError("b", listOf("a")))
+        assertEquals(PrefValue.LongValue(0), PrefInputs.blank("long"))
+        assertEquals(PrefValue.StringValue(""), PrefInputs.blank("string"))
+    }
 }
