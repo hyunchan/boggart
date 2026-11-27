@@ -14,6 +14,7 @@ import io.github.hyunchan.boggart.android.overlay.OverlayController
 import io.github.hyunchan.boggart.android.overlay.OverlayPlacement
 import io.github.hyunchan.boggart.control.BoggartControl
 import io.github.hyunchan.boggart.control.BoggartMcp
+import io.github.hyunchan.boggart.control.PrefsEditor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -23,6 +24,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.InputStream
@@ -49,6 +51,7 @@ public object BoggartAndroid {
     internal const val FILES_DIR = "boggart"
     internal const val PRESET_OVERRIDES_FILE = "preset-overrides.json"
     internal const val SAVED_RULES_FILE = "saved-rules.json"
+    internal const val PREFS_JOURNAL_FILE = "prefs-originals.json"
     private const val TAG = "Boggart"
     private const val MAX_OVERLAY_EXTRA_HORIZONTAL_DP = 64
     private const val MAX_OVERLAY_EXTRA_VERTICAL_DP = 96
@@ -106,6 +109,8 @@ public object BoggartAndroid {
         /**
          * false면 원격 제어로 앱의 SharedPreferences를 보거나 고치지 않는다(`/prefs` 명령이 409로 거절).
          * 켜져 있으면 재설치나 데이터 지우기 없이 저장된 값을 바꿔 앱 상태를 만들 수 있다.
+         * 바꾸기 전 값은 기록해 두었다가 `POST /prefs/restore`·`POST /reset`으로 되돌린다.
+         * [persistence]가 true면 기록을 파일에 남겨 앱을 다시 시작한 뒤에도 되돌릴 수 있다.
          */
         public var preferences: Boolean = true
     }
@@ -146,9 +151,9 @@ public object BoggartAndroid {
     @Volatile
     private var controlServer: ControlServer? = null
 
-    /** 원격 제어가 읽는 SharedPreferences 창구. `preferences = false`이거나 Application이 없으면 null. */
+    /** 원격 제어가 고치고 되돌리는 SharedPreferences 창구. `preferences = false`이거나 Application이 없으면 null. */
     @Volatile
-    private var prefsStore: SharedPreferencesStore? = null
+    private var prefsEditor: PrefsEditor? = null
 
     /** 프리셋 규칙. 설치 전이거나 `loadAssets = false`면 null. */
     public val presetRules: PresetRuleSource? get() = installation?.presetRules
@@ -178,7 +183,7 @@ public object BoggartAndroid {
             config = config,
         )
         synchronized(this) {
-            prefsStore = (app as? Application)?.takeIf { config.preferences }?.let(::SharedPreferencesStore)
+            prefsEditor = (app as? Application)?.takeIf { config.preferences }?.let { prefsEditor(it, config.persistence) }
             overlayController?.stop()
             overlayController = (app as? Application)?.takeIf { config.overlay }?.let {
                 OverlayController(it, config.overlayWindowMs, config.overlayFilter, overlayPlacement(config)).apply { start() }
@@ -192,6 +197,20 @@ public object BoggartAndroid {
                 controlServer = startControlServer(app.packageName)
             }
         }
+    }
+
+    /** 바꾸기 전 값의 기록은 저장 규칙 옆 파일에 둔다. 저장을 쓰지 않으면 메모리에만 둔다. */
+    private fun prefsEditor(app: Application, persistence: Boolean): PrefsEditor {
+        val store = SharedPreferencesStore(app)
+        if (!persistence) return PrefsEditor(store)
+        val journal = File(File(app.filesDir, FILES_DIR), PREFS_JOURNAL_FILE)
+        return PrefsEditor(
+            store,
+            loadJournal = { withContext(Dispatchers.IO) { AtomicFile.readText(journal) } },
+            saveJournal = { text ->
+                withContext(Dispatchers.IO) { if (text == null) journal.delete() else AtomicFile.writeText(journal, text) }
+            },
+        )
     }
 
     /** 추가 마진을 허용 범위로 맞춘다. 버블이 화면 가운데로 가지 않게 상한을 둔다. */
@@ -260,7 +279,7 @@ public object BoggartAndroid {
             savedRules = { savedRules?.let(::SavedControlStore) },
             presetRules = { presetRules?.let(::PresetControlStore) },
             info = { mapOf("packageName" to packageName, "socket" to "localabstract:$socketName") },
-            prefs = { prefsStore },
+            prefs = { prefsEditor },
         )
         val server = ControlServer(socketName, control, BoggartMcp(control)) { message, error -> Log.w(TAG, message, error) }
         if (!server.start()) return null

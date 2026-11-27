@@ -323,11 +323,12 @@ curl -X POST localhost:8765/reset
 
 | 명령 | 하는 일 |
 |---|---|
-| `GET /prefs` | 모든 파일과 값, 값의 타입. 파일 이름은 앱이 `getSharedPreferences`에 넘기는 이름 |
+| `GET /prefs` | 모든 파일과 값, 값의 타입. 파일 이름은 앱이 `getSharedPreferences`에 넘기는 이름. `changes`는 Boggart가 바꾼 키와 바꾸기 전 값 |
 | `GET /prefs/{file}` | 파일 하나 |
 | `PUT /prefs/{file}/{key}` | `{"value": false}`로 값 쓰기. 새 키는 `type`이 필요: `string`·`int`·`long`·`float`·`boolean`·`stringSet`(문자열 배열). 이미 있는 키는 타입을 유지 |
 | `DELETE /prefs/{file}/{key}` | 키 지우기. 앱이 한 번도 쓰지 않은 상태가 됨 |
 | `DELETE /prefs/{file}` | 파일의 키 모두 지우기 |
+| `POST /prefs/restore` | Boggart가 바꾼 값을 모두 원래대로 |
 
 ```bash
 curl -X PUT localhost:8765/prefs/settings/launch_count -d '{"value": 0}'
@@ -335,7 +336,7 @@ curl -X PUT localhost:8765/prefs/session/token -d '{"type": "string", "value": "
 curl -X DELETE localhost:8765/prefs/settings/last_seen_version
 ```
 
-키에 `/`가 있으면 `%2F`로 인코딩합니다. `EncryptedSharedPreferences`로 쓴 파일은 `"encrypted": true`로 표시되고 바꿀 수 없습니다. `POST /reset`은 이 변경을 되돌리지 않습니다. 끄려면 `preferences = false`로 둡니다.
+키에 `/`가 있으면 `%2F`로 인코딩합니다. `EncryptedSharedPreferences`로 쓴 파일은 `"encrypted": true`로 표시되고 바꿀 수 없습니다. Boggart는 키마다 처음 바꾸기 전 값을 기억하므로, `POST /prefs/restore`나 `POST /reset`으로 앱을 원래 상태로 되돌릴 수 있습니다. 앱을 다시 시작한 뒤에도 됩니다. 되돌리면 그 사이 앱이 같은 키에 쓴 값도 원래 값으로 덮입니다. 끄려면 `preferences = false`로 둡니다.
 
 ### AI 에이전트에서 쓰기 (MCP)
 
@@ -368,7 +369,7 @@ class App : Application() {
             loadAssets = true        // 프리셋 불러오기
             persistence = true       // 저장 규칙과 프리셋 켜짐 상태를 재시작 후에도 유지
             remoteControl = true     // adb로 명령 받기(위 참고)
-            preferences = true       // 원격 제어로 SharedPreferences 읽고 바꾸기
+            preferences = true       // 원격 제어로 SharedPreferences 읽고 바꾸고 되돌리기
         }
     }
 }

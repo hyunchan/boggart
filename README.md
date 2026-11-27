@@ -323,11 +323,12 @@ Remote control can also read and change the app's SharedPreferences, so you can 
 
 | Command | What it does |
 |---|---|
-| `GET /prefs` | Every file with each value and its type. A file is named as the app passes it to `getSharedPreferences` |
+| `GET /prefs` | Every file with each value and its type. A file is named as the app passes it to `getSharedPreferences`. `changes` lists the keys Boggart changed, with their values before the change |
 | `GET /prefs/{file}` | One file |
 | `PUT /prefs/{file}/{key}` | `{"value": false}` sets a value. A new key needs a `type`: `string`, `int`, `long`, `float`, `boolean` or `stringSet` (an array of strings). An existing key keeps its type |
 | `DELETE /prefs/{file}/{key}` | Removes a key, as if the app had never written it |
 | `DELETE /prefs/{file}` | Removes every key in a file |
+| `POST /prefs/restore` | Puts back every value Boggart changed |
 
 ```bash
 curl -X PUT localhost:8765/prefs/settings/launch_count -d '{"value": 0}'
@@ -335,7 +336,7 @@ curl -X PUT localhost:8765/prefs/session/token -d '{"type": "string", "value": "
 curl -X DELETE localhost:8765/prefs/settings/last_seen_version
 ```
 
-Percent-encode a `/` in a key as `%2F`. Files written with `EncryptedSharedPreferences` are listed with `"encrypted": true` and can't be changed. `POST /reset` doesn't undo these changes. To turn this off, set `preferences = false`.
+Percent-encode a `/` in a key as `%2F`. Files written with `EncryptedSharedPreferences` are listed with `"encrypted": true` and can't be changed. Boggart remembers each key's value from before it first changed it, so `POST /prefs/restore` or `POST /reset` puts the app back as it was, even after the app has restarted. Restoring also overwrites anything the app wrote to those keys in the meantime. To turn this off, set `preferences = false`.
 
 ### Using it from an AI agent (MCP)
 
@@ -368,7 +369,7 @@ class App : Application() {
             loadAssets = true        // load presets
             persistence = true       // keep saved rules and preset switches across restarts
             remoteControl = true     // accept commands over adb (see above)
-            preferences = true       // let remote control read and change SharedPreferences
+            preferences = true       // let remote control read, change and restore SharedPreferences
         }
     }
 }

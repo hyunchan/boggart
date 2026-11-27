@@ -43,12 +43,17 @@ class BoggartControlPrefsTest {
         files["cache"] = mutableMapOf("tags" to PrefValue.StringSetValue(setOf("b", "a")))
     }
     private var prefsEnabled = true
+    private var journal: String? = null
+    private var editor = newEditor()
     private val temporary = TemporaryRuleSource()
     private val control = BoggartControl(
         BoggartEngine(RuleRepository(listOf(temporary))),
         temporary,
-        prefs = { prefs.takeIf { prefsEnabled } },
+        prefs = { editor.takeIf { prefsEnabled } },
     )
+
+    /** 앱을 다시 시작한 것처럼 기록 파일에서 새로 읽는 편집기. */
+    private fun newEditor() = PrefsEditor(prefs, loadJournal = { journal }, saveJournal = { journal = it })
 
     private suspend fun call(method: String, target: String, body: String? = null) = control.handle(ControlRequest(method, target, body))
 
@@ -162,5 +167,85 @@ class BoggartControlPrefsTest {
         prefsEnabled = false
         assertEquals("PREFS_DISABLED", failure(409, "GET", "/prefs"))
         assertEquals("PREFS_DISABLED", failure(409, "PUT", "/prefs/settings/dark", """{"value":false}"""))
+    }
+
+    @Test
+    fun `restore puts back changed, created, deleted and cleared keys`() = runTest {
+        ok("PUT", "/prefs/settings/launches", """{"value":99}""")
+        ok("PUT", "/prefs/settings/launches", """{"value":100}""")
+        ok("PUT", "/prefs/settings/token", """{"type":"string","value":"expired"}""")
+        ok("DELETE", "/prefs/settings/dark")
+        ok("DELETE", "/prefs/cache")
+
+        val changes = ok("GET", "/prefs").getValue("changes").jsonArray.map { it.jsonObject }
+        assertEquals(listOf("launches", "token", "dark", "tags"), changes.map { it.getValue("key").jsonPrimitive.content })
+        assertEquals(
+            """{"file":"settings","key":"launches","original":{"type":"int","value":3},"current":{"type":"int","value":100}}""",
+            changes[0].toString(),
+        )
+        assertEquals(JsonNull, changes[1]["original"])
+
+        val restored = ok("POST", "/prefs/restore").getValue("restored").jsonArray
+        assertEquals(4, restored.size)
+        assertEquals(
+            mapOf<String, PrefValue>(
+                "dark" to PrefValue.BooleanValue(true),
+                "launches" to PrefValue.IntValue(3),
+                "name" to PrefValue.StringValue("Ann"),
+            ),
+            prefs.files.getValue("settings"),
+        )
+        assertEquals(mapOf<String, PrefValue>("tags" to PrefValue.StringSetValue(setOf("a", "b"))), prefs.files.getValue("cache"))
+        assertTrue(ok("GET", "/prefs").getValue("changes").jsonArray.isEmpty())
+        assertEquals(null, journal)
+    }
+
+    @Test
+    fun `writing the original value back forgets the change`() = runTest {
+        ok("PUT", "/prefs/settings/launches", """{"value":0}""")
+        ok("PUT", "/prefs/settings/launches", """{"value":3}""")
+        ok("PUT", "/prefs/settings/name", """{"value":"Ann"}""")
+        ok("PUT", "/prefs/session/token", """{"type":"string","value":"x"}""")
+        ok("DELETE", "/prefs/session/token")
+        assertTrue(ok("GET", "/prefs").getValue("changes").jsonArray.isEmpty())
+        assertEquals(null, journal)
+    }
+
+    @Test
+    fun `changes survive an app restart`() = runTest {
+        ok("PUT", "/prefs/settings/launches", """{"value":99}""")
+        prefs.files.getValue("settings")["launches"] = PrefValue.IntValue(100) // 앱이 다시 시작하며 1을 더했다
+        editor = newEditor()
+        val restored = ok("POST", "/prefs/restore").getValue("restored").jsonArray.single().jsonObject
+        assertEquals("""{"type":"int","value":100}""", restored.getValue("current").toString())
+        assertEquals(PrefValue.IntValue(3), prefs.files.getValue("settings")["launches"])
+    }
+
+    @Test
+    fun `an unreadable journal is dropped`() = runTest {
+        journal = "{not json"
+        editor = newEditor()
+        assertTrue(ok("GET", "/prefs").getValue("changes").jsonArray.isEmpty())
+        ok("PUT", "/prefs/settings/launches", """{"value":0}""")
+        assertEquals(1, ok("GET", "/prefs").getValue("changes").jsonArray.size)
+    }
+
+    @Test
+    fun `reset restores prefs`() = runTest {
+        ok("PUT", "/prefs/settings/dark", """{"value":false}""")
+        assertEquals(1, ok("POST", "/reset").getValue("prefsRestored").jsonPrimitive.int)
+        assertEquals(PrefValue.BooleanValue(true), prefs.files.getValue("settings")["dark"])
+        prefsEnabled = false
+        assertEquals(JsonNull, ok("POST", "/reset")["prefsRestored"])
+    }
+
+    @Test
+    fun `clearing a file keeps a created key recorded as new`() = runTest {
+        ok("PUT", "/prefs/settings/token", """{"type":"string","value":"x"}""")
+        ok("DELETE", "/prefs/settings")
+        // 원래 있던 세 키만 기록에 남고, Boggart가 만든 token은 지운 지금이 원래 상태다.
+        assertEquals(setOf("dark", "launches", "name"), editor.changes().map { it.key }.toSet())
+        ok("POST", "/prefs/restore")
+        assertEquals(setOf("dark", "launches", "name"), prefs.files.getValue("settings").keys)
     }
 }

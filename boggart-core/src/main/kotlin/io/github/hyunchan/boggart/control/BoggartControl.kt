@@ -35,7 +35,7 @@ import kotlinx.serialization.json.putJsonObject
  * @param savedRules 저장 규칙 출처. 저장을 쓰지 않으면 null. 설치가 바뀌어도 최신 출처를 보도록 매번 부른다.
  * @param presetRules 프리셋 출처. 없으면 null.
  * @param info 상태 응답의 `app`에 실을 값(패키지 이름 등).
- * @param prefs 앱의 SharedPreferences. 쓰지 않으면 null.
+ * @param prefs 앱의 SharedPreferences를 고치고 되돌리는 창구. 쓰지 않으면 null.
  */
 public class BoggartControl(
     private val engine: BoggartEngine = Boggart.engine,
@@ -43,7 +43,7 @@ public class BoggartControl(
     private val savedRules: () -> ControlRuleStore? = { null },
     private val presetRules: () -> ControlRuleStore? = { null },
     private val info: () -> Map<String, String> = { emptyMap() },
-    private val prefs: () -> ControlPrefsStore? = { null },
+    private val prefs: () -> PrefsEditor? = { null },
 ) {
     private val log get() = engine.exchangeLog
 
@@ -90,8 +90,8 @@ public class BoggartControl(
             "reset",
             "POST",
             "/reset",
-            "Start a clean test: remove every temporary rule, clear captured calls, restart every sequence rule " +
-                "and set the mode to active. Saved rules and preset toggles stay.",
+            "Start a clean test: remove every temporary rule, clear captured calls, restart every sequence rule, " +
+                "put back every SharedPreferences value Boggart changed and set the mode to active. Saved rules and preset toggles stay.",
             tool = ControlTool("boggart_reset"),
         ) { reset() },
         ControlCommand(
@@ -235,8 +235,8 @@ public class BoggartControl(
             "prefs.list",
             "GET",
             "/prefs",
-            "Every SharedPreferences file of the app with each value and its type. " +
-                "Files written with EncryptedSharedPreferences are marked 'encrypted' and can't be changed.",
+            "Every SharedPreferences file of the app with each value and its type, and 'changes': the keys Boggart changed " +
+                "with their values before the change. Files written with EncryptedSharedPreferences are marked 'encrypted' and can't be changed.",
             tool = ControlTool("boggart_get_prefs"),
         ) { listPrefs() },
         ControlCommand("prefs.get", "GET", "/prefs/{file}", "One SharedPreferences file.", params = listOf(FILE_PARAM)) { getPrefs(it) },
@@ -268,6 +268,12 @@ public class BoggartControl(
             params = listOf(FILE_PARAM, KEY_PARAM),
             tool = ControlTool("boggart_delete_pref"),
         ) { deletePref(it) },
+        ControlCommand(
+            "prefs.restore",
+            "POST",
+            "/prefs/restore",
+            "Put back every SharedPreferences value Boggart changed, including after an app restart. reset does this too.",
+        ) { restorePrefs() },
         ControlCommand(
             "prefs.clear",
             "DELETE",
@@ -392,12 +398,13 @@ public class BoggartControl(
         return modeJson()
     }
 
-    private fun reset(): JsonObject {
+    private suspend fun reset(): JsonObject {
         temporaryRules.clear()
         log.clear()
         engine.resetSequences()
         engine.mode = Mode.Active
-        return status()
+        val restored = prefs()?.restore()
+        return JsonObject(status() + ("prefsRestored" to (restored?.let { JsonPrimitive(it.size) } ?: JsonNull)))
     }
 
     // ---- 호출 ----
@@ -584,7 +591,7 @@ public class BoggartControl(
 
     // ---- SharedPreferences ----
 
-    private fun prefsStore(): ControlPrefsStore =
+    private fun prefsStore(): PrefsEditor =
         prefs() ?: throw ControlException(409, "PREFS_DISABLED", "SharedPreferences access is turned off in this app (preferences = false).")
 
     private fun ControlCall.prefsFile(): String {
@@ -593,7 +600,7 @@ public class BoggartControl(
         return file
     }
 
-    private suspend fun existingPrefs(store: ControlPrefsStore, file: String): Map<String, PrefValue> {
+    private suspend fun existingPrefs(store: PrefsEditor, file: String): Map<String, PrefValue> {
         if (file !in store.files()) throw ControlException(404, "PREFS_NOT_FOUND", "No SharedPreferences file '$file'. GET /prefs lists them.")
         return store.read(file)
     }
@@ -605,7 +612,10 @@ public class BoggartControl(
     private suspend fun listPrefs(): JsonObject {
         val store = prefsStore()
         val files = store.files().sorted().map { PrefsJson.file(it, store.read(it)) }
-        return buildJsonObject { put("files", JsonArray(files)) }
+        return buildJsonObject {
+            put("files", JsonArray(files))
+            put("changes", JsonArray(store.changes().map { it.toJson() }))
+        }
     }
 
     private suspend fun getPrefs(call: ControlCall): JsonObject {
@@ -662,6 +672,11 @@ public class BoggartControl(
             put("key", key)
             put("deleted", PrefsJson.value(previous))
         }
+    }
+
+    private suspend fun restorePrefs(): JsonObject {
+        val restored = prefsStore().restore()
+        return buildJsonObject { put("restored", JsonArray(restored.map { it.toJson() })) }
     }
 
     private suspend fun clearPrefs(call: ControlCall): JsonObject {
