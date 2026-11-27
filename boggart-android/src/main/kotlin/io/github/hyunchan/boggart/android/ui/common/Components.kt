@@ -57,6 +57,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -91,7 +93,11 @@ internal fun ModeBanner(mode: Mode, modifier: Modifier = Modifier) {
 @Composable
 internal fun ModeButton(mode: Mode, onMode: (Mode) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    TextButton(onClick = { open = true }) { Text(stringResource(R.string.boggart_mode, mode.label())) }
+    // 상단 바 폭이 좁아 "모드:" 없이 모드 이름만 보이고, 화면 읽기에는 "모드: …"로 읽힌다.
+    val description = stringResource(R.string.boggart_mode, mode.label())
+    TextButton(onClick = { open = true }, modifier = Modifier.semantics { contentDescription = description }) {
+        Text(mode.label(), maxLines = 1)
+    }
     if (open) ModeSheet(mode, onMode) { open = false }
 }
 

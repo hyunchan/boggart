@@ -3,6 +3,7 @@
 package io.github.hyunchan.boggart.android.ui.calllist
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,8 +12,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -21,7 +28,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -36,6 +45,7 @@ import io.github.hyunchan.boggart.Mode
 import io.github.hyunchan.boggart.android.R
 import io.github.hyunchan.boggart.android.ui.common.BackButton
 import io.github.hyunchan.boggart.android.ui.common.BoggartFace
+import io.github.hyunchan.boggart.android.ui.common.LocalBoggartStore
 import io.github.hyunchan.boggart.android.ui.common.ModeBanner
 import io.github.hyunchan.boggart.android.ui.common.ModeButton
 import io.github.hyunchan.boggart.android.ui.common.ProvenanceBadge
@@ -51,9 +61,12 @@ internal fun CallListScreen(
     onBack: () -> Unit,
     onOpenCall: (Long) -> Unit,
     onOpenRules: () -> Unit,
+    onOpenPrefs: () -> Unit,
     viewModel: CallListViewModel = storeViewModel(::CallListViewModel),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // SharedPreferences를 끈 설치(preferences = false)에는 메뉴를 두지 않는다.
+    val prefsAvailable = LocalBoggartStore.current.prefs != null
     CallListContent(
         exchanges = state.exchanges,
         mode = state.mode,
@@ -61,6 +74,7 @@ internal fun CallListScreen(
         onOpenCall = onOpenCall,
         onBack = onBack,
         onOpenRules = onOpenRules,
+        onOpenPrefs = onOpenPrefs.takeIf { prefsAvailable },
         onMode = { viewModel.onIntent(CallListIntent.SetMode(it)) },
         onClear = { viewModel.onIntent(CallListIntent.Clear) },
     )
@@ -78,6 +92,7 @@ internal fun CallListContent(
     onMode: (Mode) -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenPrefs: (() -> Unit)? = null,
 ) {
     val groups = remember(exchanges) { groupByEndpoint(exchanges) }
 
@@ -88,12 +103,13 @@ internal fun CallListContent(
         topBar = {
             TopAppBar(
                 scrollBehavior = scrollBehavior,
-                title = { Text(stringResource(R.string.boggart_app_name)) },
+                title = { Text(stringResource(R.string.boggart_app_name), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 // 첫 화면이지만 버블에서 들어온 사용자가 앱으로 돌아갈 길을 화면에서도 보이게 한다.
                 navigationIcon = { BackButton(onBack) },
                 actions = {
                     ModeButton(mode, onMode)
                     TextButton(onClick = onOpenRules) { Text(stringResource(R.string.boggart_rules_count, activeRules)) }
+                    if (onOpenPrefs != null) MoreMenu(onOpenPrefs)
                 },
             )
         },
@@ -184,3 +200,20 @@ private fun ExchangeRow(exchange: Exchange, onClick: () -> Unit) {
 
 internal fun formatTime(timestampMs: Long): String =
     SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(timestampMs))
+
+/** 호출·규칙 밖의 도구로 가는 메뉴. 지금은 SharedPreferences 하나다. */
+@Composable
+private fun MoreMenu(onOpenPrefs: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.boggart_more))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text(stringResource(R.string.boggart_prefs_title)) }, onClick = {
+                open = false
+                onOpenPrefs()
+            })
+        }
+    }
+}

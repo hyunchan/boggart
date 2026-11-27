@@ -292,4 +292,33 @@
         <item quantity="other">It has %d items now.</item>
     </plurals>
     <string name="boggart_array_keep_note">Items are removed by position. If a later response is shorter, the rule can\'t apply and the original is passed on.</string>
+    <string name="boggart_prefs_title">SharedPreferences</string>
+    <string name="boggart_prefs_empty">The app hasn\'t saved any SharedPreferences yet.</string>
+    <plurals name="boggart_prefs_keys">
+        <item quantity="one">1 key</item>
+        <item quantity="other">%d keys</item>
+    </plurals>
+    <plurals name="boggart_prefs_changed_keys">
+        <item quantity="one">1 changed</item>
+        <item quantity="other">%d changed</item>
+    </plurals>
+    <plurals name="boggart_prefs_changed_banner">
+        <item quantity="one">Boggart has changed 1 value.</item>
+        <item quantity="other">Boggart has changed %d values.</item>
+    </plurals>
+    <string name="boggart_prefs_encrypted">Encrypted</string>
+    <string name="boggart_prefs_encrypted_notice">This file is encrypted with EncryptedSharedPreferences, so it can\'t be changed here.</string>
+    <string name="boggart_prefs_file_empty">This file has no keys.</string>
+    <string name="boggart_prefs_original">Was %1$s</string>
+    <string name="boggart_prefs_original_none">Didn\'t exist before</string>
+    <string name="boggart_prefs_value">Value</string>
+    <string name="boggart_prefs_set_hint">One item per line</string>
+    <string name="boggart_prefs_error_int">Enter a whole number from -2147483648 to 2147483647.</string>
+    <string name="boggart_prefs_error_long">Enter a whole number.</string>
+    <string name="boggart_prefs_error_float">Enter a number.</string>
+    <string name="boggart_prefs_delete_key">Delete key</string>
+    <string name="boggart_prefs_saved">Saved</string>
+    <string name="boggart_prefs_saved_hint">Saved. A value the app reads only when it starts takes effect after a restart.</string>
+    <string name="boggart_prefs_deleted">Key deleted</string>
+    <string name="boggart_prefs_failed">Couldn\'t change the value: %1$s</string>
 </resources>

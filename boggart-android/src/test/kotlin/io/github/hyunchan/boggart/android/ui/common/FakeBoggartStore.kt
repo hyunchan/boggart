@@ -9,6 +9,9 @@ import io.github.hyunchan.boggart.Override
 import io.github.hyunchan.boggart.Provenance
 import io.github.hyunchan.boggart.RequestMatcher
 import io.github.hyunchan.boggart.Rule
+import io.github.hyunchan.boggart.control.ControlPrefsStore
+import io.github.hyunchan.boggart.control.PrefValue
+import io.github.hyunchan.boggart.control.PrefsEditor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -81,6 +84,29 @@ internal class FakeBoggartStore(exchanges: List<Exchange> = emptyList()) : Bogga
     override fun resetSequence(ruleId: String) {
         progressState.update { it + (ruleId to 0) }
     }
+
+    /** 메모리 SharedPreferences. 테스트가 [prefsFiles]를 직접 채운다. */
+    val prefsFiles = sortedMapOf<String, MutableMap<String, PrefValue>>()
+    var prefsEnabled = true
+    private val prefsEditor = PrefsEditor(
+        object : ControlPrefsStore {
+            override suspend fun files(): List<String> = prefsFiles.keys.toList()
+
+            override suspend fun read(file: String): Map<String, PrefValue> = prefsFiles[file].orEmpty().toMap()
+
+            override suspend fun write(file: String, key: String, value: PrefValue?) {
+                val values = prefsFiles.getOrPut(file) { mutableMapOf() }
+                if (value == null) values.remove(key) else values[key] = value
+            }
+
+            override suspend fun clear(file: String) {
+                prefsFiles[file]?.clear()
+            }
+        },
+    )
+    override val prefs: PrefsEditor? get() = prefsEditor.takeIf { prefsEnabled }
+
+    override suspend fun writePref(file: String, key: String, value: PrefValue?) = checkNotNull(prefs).write(file, key, value)
 
     private fun List<Rule>.upsert(rule: Rule): List<Rule> {
         val index = indexOfFirst { it.id == rule.id }

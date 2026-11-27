@@ -319,7 +319,7 @@ curl -X POST localhost:8765/reset
 
 ### SharedPreferences 바꾸기
 
-원격 제어로 앱의 SharedPreferences도 읽고 바꿀 수 있습니다. 재설치나 데이터 지우기 없이 앱을 원하는 상태로 만들 때 씁니다. Boggart는 앱이 쓰는 것과 같은 `SharedPreferences` 인스턴스로 고치므로 앱의 변경 리스너가 불리고, 다시 시작할 필요가 없습니다. 앱이 시작할 때 한 번만 읽는 값은 앱을 다시 시작해야 반영됩니다.
+원격 제어로 앱의 SharedPreferences도 읽고 바꿀 수 있습니다. 재설치나 데이터 지우기 없이 앱을 원하는 상태로 만들 때 씁니다. 앱 안에서는 호출 화면의 ⋮ → **SharedPreferences**에서 엽니다. 키를 눌러 값을 고치고, boolean은 스위치로 바로 바꿉니다. Boggart는 앱이 쓰는 것과 같은 `SharedPreferences` 인스턴스로 고치므로 앱의 변경 리스너가 불리고, 다시 시작할 필요가 없습니다. 앱이 시작할 때 한 번만 읽는 값은 앱을 다시 시작해야 반영됩니다.
 
 | 명령 | 하는 일 |
 |---|---|

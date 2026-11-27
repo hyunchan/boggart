@@ -153,7 +153,8 @@ public object BoggartAndroid {
 
     /** 원격 제어가 고치고 되돌리는 SharedPreferences 창구. `preferences = false`이거나 Application이 없으면 null. */
     @Volatile
-    private var prefsEditor: PrefsEditor? = null
+    internal var prefsEditor: PrefsEditor? = null
+        private set
 
     /** 프리셋 규칙. 설치 전이거나 `loadAssets = false`면 null. */
     public val presetRules: PresetRuleSource? get() = installation?.presetRules
@@ -183,7 +184,7 @@ public object BoggartAndroid {
             config = config,
         )
         synchronized(this) {
-            prefsEditor = (app as? Application)?.takeIf { config.preferences }?.let { prefsEditor(it, config.persistence) }
+            prefsEditor = (app as? Application)?.takeIf { config.preferences }?.let { createPrefsEditor(it, config.persistence) }
             overlayController?.stop()
             overlayController = (app as? Application)?.takeIf { config.overlay }?.let {
                 OverlayController(it, config.overlayWindowMs, config.overlayFilter, overlayPlacement(config)).apply { start() }
@@ -200,7 +201,7 @@ public object BoggartAndroid {
     }
 
     /** 바꾸기 전 값의 기록은 저장 규칙 옆 파일에 둔다. 저장을 쓰지 않으면 메모리에만 둔다. */
-    private fun prefsEditor(app: Application, persistence: Boolean): PrefsEditor {
+    private fun createPrefsEditor(app: Application, persistence: Boolean): PrefsEditor {
         val store = SharedPreferencesStore(app)
         if (!persistence) return PrefsEditor(store)
         val journal = File(File(app.filesDir, FILES_DIR), PREFS_JOURNAL_FILE)

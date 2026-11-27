@@ -273,4 +273,30 @@
         <item quantity="other">지금 %d개가 있습니다.</item>
     </plurals>
     <string name="boggart_array_keep_note">항목은 위치로 지웁니다. 나중 응답이 더 짧으면 규칙을 적용할 수 없어 원본이 전달됩니다.</string>
+    <string name="boggart_prefs_title">SharedPreferences</string>
+    <string name="boggart_prefs_empty">앱이 저장한 SharedPreferences가 아직 없습니다.</string>
+    <plurals name="boggart_prefs_keys">
+        <item quantity="other">키 %d개</item>
+    </plurals>
+    <plurals name="boggart_prefs_changed_keys">
+        <item quantity="other">%d개 바뀜</item>
+    </plurals>
+    <plurals name="boggart_prefs_changed_banner">
+        <item quantity="other">Boggart가 바꾼 값 %d개</item>
+    </plurals>
+    <string name="boggart_prefs_encrypted">암호화됨</string>
+    <string name="boggart_prefs_encrypted_notice">EncryptedSharedPreferences로 암호화된 파일이라 여기서 고칠 수 없습니다.</string>
+    <string name="boggart_prefs_file_empty">이 파일에는 키가 없습니다.</string>
+    <string name="boggart_prefs_original">원래: %1$s</string>
+    <string name="boggart_prefs_original_none">원래: 없음</string>
+    <string name="boggart_prefs_value">값</string>
+    <string name="boggart_prefs_set_hint">한 줄에 항목 하나</string>
+    <string name="boggart_prefs_error_int">-2147483648~2147483647 사이의 정수를 입력하세요.</string>
+    <string name="boggart_prefs_error_long">정수를 입력하세요.</string>
+    <string name="boggart_prefs_error_float">숫자를 입력하세요.</string>
+    <string name="boggart_prefs_delete_key">키 지우기</string>
+    <string name="boggart_prefs_saved">저장했습니다</string>
+    <string name="boggart_prefs_saved_hint">저장했습니다. 앱이 시작할 때만 읽는 값은 앱을 다시 시작해야 반영됩니다.</string>
+    <string name="boggart_prefs_deleted">키를 지웠습니다</string>
+    <string name="boggart_prefs_failed">값을 바꾸지 못했습니다: %1$s</string>
 </resources>

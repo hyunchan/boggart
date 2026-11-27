@@ -1,0 +1,63 @@
+package io.github.hyunchan.boggart.android.ui.prefs
+
+import android.content.res.Configuration
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.tooling.preview.Preview
+import io.github.hyunchan.boggart.android.ui.common.BoggartTheme
+import io.github.hyunchan.boggart.control.PrefValue
+
+private val PREVIEW_FILES = PrefsListState(
+    loading = false,
+    files = listOf(
+        PrefsFileRow("com.example_preferences", 4, 0, encrypted = false),
+        PrefsFileRow("secure_session", 3, 0, encrypted = true),
+        PrefsFileRow("settings", 6, 2, encrypted = false),
+    ),
+    changedCount = 2,
+)
+
+private val PREVIEW_ENTRIES = PrefsFileState(
+    name = "settings",
+    loading = false,
+    entries = listOf(
+        PrefEntry("dark_mode", PrefValue.BooleanValue(true)),
+        PrefEntry("hide_completed", PrefValue.BooleanValue(true), changed = true, original = null),
+        PrefEntry("last_sync_at", PrefValue.LongValue(1_764_201_600_000)),
+        PrefEntry("launch_count", PrefValue.IntValue(42), changed = true, original = PrefValue.IntValue(6)),
+        PrefEntry("seen_tips", PrefValue.StringSetValue(setOf("filters", "swipe"))),
+        PrefEntry("user_name", PrefValue.StringValue("Ann")),
+    ),
+)
+
+@Preview(name = "SharedPreferences 파일 · 라이트", widthDp = 380, heightDp = 560)
+@Composable
+private fun PrefsListPreview() {
+    BoggartTheme { PrefsListContent(PREVIEW_FILES, onBack = {}, onOpenFile = {}) }
+}
+
+@Preview(name = "SharedPreferences 키 · 라이트", widthDp = 380, heightDp = 720)
+@Composable
+private fun PrefsFilePreview() {
+    BoggartTheme { PrefsFileContent(PREVIEW_ENTRIES, onBack = {}, onSave = { _, _ -> }, onDelete = {}) }
+}
+
+@Preview(name = "SharedPreferences 키 · 다크 · 암호화", widthDp = 380, heightDp = 480, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun PrefsFileEncryptedPreview() {
+    BoggartTheme {
+        PrefsFileContent(
+            PrefsFileState(
+                name = "secure_session",
+                loading = false,
+                encrypted = true,
+                entries = listOf(
+                    PrefEntry("AX3fQm9k", PrefValue.StringValue("ATk2c0Zx…")),
+                    PrefEntry("__androidx_security_crypto_encrypted_prefs_key_keyset__", PrefValue.StringValue("12a9…")),
+                ),
+            ),
+            onBack = {},
+            onSave = { _, _ -> },
+            onDelete = {},
+        )
+    }
+}

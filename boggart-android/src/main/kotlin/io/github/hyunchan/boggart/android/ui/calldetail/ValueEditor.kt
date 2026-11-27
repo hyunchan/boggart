@@ -218,9 +218,9 @@ private fun EditableRow(
     }
 }
 
-/** 고칠 수 있는 값. 옅은 바탕의 알약에 타입별 글자색을 쓰고, 바꾼 값은 강조색 바탕으로 둔다. */
+/** 고칠 수 있는 값. 옅은 바탕의 알약에 타입별 글자색을 쓰고, 바꾼 값은 강조색 바탕으로 둔다. SharedPreferences 화면도 쓴다. */
 @Composable
-private fun ValuePill(value: String, isChanged: Boolean, modifier: Modifier = Modifier) {
+internal fun ValuePill(value: String, isChanged: Boolean, modifier: Modifier = Modifier) {
     val dark = isSystemInDarkTheme()
     val color = when {
         isChanged -> MaterialTheme.colorScheme.onPrimaryContainer

@@ -1,0 +1,90 @@
+package io.github.hyunchan.boggart.android.ui.prefs
+
+import io.github.hyunchan.boggart.android.R
+import io.github.hyunchan.boggart.android.ui.common.FakeBoggartStore
+import io.github.hyunchan.boggart.android.ui.common.MainDispatcherExtension
+import io.github.hyunchan.boggart.android.ui.common.UiEffect
+import io.github.hyunchan.boggart.control.PrefValue
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.extension.ExtendWith
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+@ExtendWith(MainDispatcherExtension::class)
+class PrefsViewModelsTest {
+    private val store = FakeBoggartStore().apply {
+        prefsFiles["settings"] = mutableMapOf("dark" to PrefValue.BooleanValue(false), "launches" to PrefValue.IntValue(3))
+        prefsFiles["secure"] = mutableMapOf(
+            "__androidx_security_crypto_encrypted_prefs_key_keyset__" to PrefValue.StringValue("k"),
+            "AX3f" to PrefValue.StringValue("c"),
+        )
+    }
+
+    private suspend fun PrefsFileViewModel.nextMessage() = (effects.first() as UiEffect.Message).message.res
+
+    @Test
+    fun `list shows files with key and change counts`() = runTest {
+        val vm = PrefsListViewModel(store)
+        assertTrue(vm.state.value.loading)
+        vm.onIntent(PrefsListIntent.Refresh)
+        assertEquals(
+            listOf(PrefsFileRow("secure", 2, 0, encrypted = true), PrefsFileRow("settings", 2, 0, encrypted = false)),
+            vm.state.value.files,
+        )
+
+        store.writePref("settings", "launches", PrefValue.IntValue(0))
+        store.writePref("settings", "dark", null)
+        vm.onIntent(PrefsListIntent.Refresh)
+        assertEquals(2, vm.state.value.changedCount)
+        assertEquals(PrefsFileRow("settings", 1, 2, encrypted = false), vm.state.value.files[1])
+    }
+
+    @Test
+    fun `turned off shows nothing`() = runTest {
+        store.prefsEnabled = false
+        val vm = PrefsListViewModel(store)
+        vm.onIntent(PrefsListIntent.Refresh)
+        assertFalse(vm.state.value.loading)
+        assertEquals(emptyList(), vm.state.value.files)
+    }
+
+    @Test
+    fun `saving marks the key as changed with its original value`() = runTest {
+        val vm = PrefsFileViewModel("settings", store)
+        vm.onIntent(PrefsFileIntent.Refresh)
+        assertEquals(listOf("dark", "launches"), vm.state.value.entries.map { it.key })
+        assertFalse(vm.state.value.encrypted)
+
+        vm.onIntent(PrefsFileIntent.Save("launches", PrefValue.IntValue(99)))
+        assertEquals(R.string.boggart_prefs_saved_hint, vm.nextMessage())
+        assertEquals(PrefEntry("launches", PrefValue.IntValue(99), changed = true, original = PrefValue.IntValue(3)), vm.state.value.entries[1])
+
+        // 시작 때만 읽는 값 안내는 한 번만.
+        vm.onIntent(PrefsFileIntent.Save("dark", PrefValue.BooleanValue(true)))
+        assertEquals(R.string.boggart_prefs_saved, vm.nextMessage())
+        assertEquals(PrefValue.BooleanValue(true), store.prefsFiles.getValue("settings")["dark"])
+
+        // 원래 값으로 되돌리면 바뀐 표시가 사라진다.
+        vm.onIntent(PrefsFileIntent.Save("launches", PrefValue.IntValue(3)))
+        vm.nextMessage()
+        assertFalse(vm.state.value.entries[1].changed)
+    }
+
+    @Test
+    fun `delete removes the key`() = runTest {
+        val vm = PrefsFileViewModel("settings", store)
+        vm.onIntent(PrefsFileIntent.Delete("dark"))
+        assertEquals(R.string.boggart_prefs_deleted, vm.nextMessage())
+        assertEquals(listOf("launches"), vm.state.value.entries.map { it.key })
+    }
+
+    @Test
+    fun `encrypted files are marked`() = runTest {
+        val vm = PrefsFileViewModel("secure", store)
+        vm.onIntent(PrefsFileIntent.Refresh)
+        assertTrue(vm.state.value.encrypted)
+    }
+}

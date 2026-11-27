@@ -6,17 +6,23 @@ internal sealed interface Screen {
     data class CallDetail(val id: Long) : Screen
     data object Rules : Screen
     data class RuleEdit(val ruleId: String) : Screen
+    data object Prefs : Screen
+    data class PrefsFile(val name: String) : Screen
 
     fun encode(): String = when (this) {
         Calls -> "calls"
         Rules -> "rules"
         is CallDetail -> "call:$id"
         is RuleEdit -> "rule:$ruleId"
+        Prefs -> "prefs"
+        is PrefsFile -> "prefs:$name"
     }
 
     companion object {
         fun decode(value: String): Screen = when {
             value == "rules" -> Rules
+            value == "prefs" -> Prefs
+            value.startsWith("prefs:") -> PrefsFile(value.substringAfter(':'))
             value.startsWith("call:") -> value.substringAfter(':').toLongOrNull()?.let(::CallDetail) ?: Calls
             value.startsWith("rule:") -> RuleEdit(value.substringAfter(':'))
             else -> Calls

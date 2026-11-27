@@ -148,8 +148,11 @@ public class PrefsEditor(
         return journal
     }
 
-    private companion object {
-        const val JOURNAL_VERSION = 1
+    public companion object {
+        private const val JOURNAL_VERSION = 1
+
+        /** EncryptedSharedPreferences가 쓴 파일이면 true. 키와 값이 암호문이라 고치면 앱이 읽지 못한다. */
+        public fun isEncrypted(values: Map<String, PrefValue>): Boolean = PrefsJson.isEncrypted(values)
     }
 }
 

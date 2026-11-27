@@ -8,6 +8,8 @@ import io.github.hyunchan.boggart.Override
 import io.github.hyunchan.boggart.RequestMatcher
 import io.github.hyunchan.boggart.Rule
 import io.github.hyunchan.boggart.android.BoggartAndroid
+import io.github.hyunchan.boggart.control.PrefValue
+import io.github.hyunchan.boggart.control.PrefsEditor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -104,6 +106,12 @@ internal interface BoggartStore {
 
     /** 순차 응답 규칙을 처음부터 다시 시작하게 한다. */
     fun resetSequence(ruleId: String)
+
+    /** 앱의 SharedPreferences를 고치고 되돌리는 창구. 원격 제어와 같은 인스턴스다. `preferences = false`거나 설치 전이면 null. */
+    val prefs: PrefsEditor?
+
+    /** [prefs]에 쓴다. null이면 지운다. 화면을 떠나도 끝까지 쓴다. */
+    suspend fun writePref(file: String, key: String, value: PrefValue?)
 }
 
 /** [rules] 중 순차 응답 규칙의 다음 단계. id가 겹치면 엔진이 먼저 보는 규칙을 따른다. */
@@ -183,6 +191,12 @@ internal object GlobalBoggartStore : BoggartStore {
         get() = combine(rules, Boggart.engine.sequenceCursors) { set, _ -> sequenceProgressOf(set, Boggart.engine::nextStep) }
 
     override fun currentSequenceProgress(): Map<String, Int> = sequenceProgressOf(currentRules(), Boggart.engine::nextStep)
+
+    override val prefs: PrefsEditor? get() = BoggartAndroid.prefsEditor
+
+    override suspend fun writePref(file: String, key: String, value: PrefValue?) = outliving {
+        checkNotNull(prefs) { "SharedPreferences access is turned off" }.write(file, key, value)
+    }
 
     override fun resetSequence(ruleId: String) {
         Boggart.engine.resetSequence(ruleId)
