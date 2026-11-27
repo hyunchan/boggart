@@ -3,6 +3,9 @@
     <string name="app_name">Boggart Sample</string>
     <string name="todos_title">To-dos</string>
     <string name="todo_title">To-do #%1$d</string>
+    <string name="launch_count">Launch %1$d</string>
+    <string name="hide_completed">Hide done</string>
+    <string name="show_completed">Show all</string>
     <string name="open_boggart">Boggart</string>
     <string name="back">Back</string>
     <string name="empty_title">No to-dos</string>

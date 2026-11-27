@@ -3,6 +3,9 @@
     <string name="app_name">Boggart 샘플</string>
     <string name="todos_title">할 일</string>
     <string name="todo_title">할 일 #%1$d</string>
+    <string name="launch_count">%1$d번째 실행</string>
+    <string name="hide_completed">완료 숨기기</string>
+    <string name="show_completed">모두 보기</string>
     <string name="open_boggart">Boggart</string>
     <string name="back">뒤로</string>
     <string name="empty_title">할 일이 없습니다</string>

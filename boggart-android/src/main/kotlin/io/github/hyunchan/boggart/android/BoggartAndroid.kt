@@ -102,6 +102,12 @@ public object BoggartAndroid {
          * 연결해 호출 확인·규칙 편집·모드 변경을 HTTP(JSON)로 할 수 있다. adb shell과 이 앱의 연결만 받는다.
          */
         public var remoteControl: Boolean = true
+
+        /**
+         * false면 원격 제어로 앱의 SharedPreferences를 보거나 고치지 않는다(`/prefs` 명령이 409로 거절).
+         * 켜져 있으면 재설치나 데이터 지우기 없이 저장된 값을 바꿔 앱 상태를 만들 수 있다.
+         */
+        public var preferences: Boolean = true
     }
 
     private class Installation(
@@ -140,6 +146,10 @@ public object BoggartAndroid {
     @Volatile
     private var controlServer: ControlServer? = null
 
+    /** 원격 제어가 읽는 SharedPreferences 창구. `preferences = false`이거나 Application이 없으면 null. */
+    @Volatile
+    private var prefsStore: SharedPreferencesStore? = null
+
     /** 프리셋 규칙. 설치 전이거나 `loadAssets = false`면 null. */
     public val presetRules: PresetRuleSource? get() = installation?.presetRules
 
@@ -168,6 +178,7 @@ public object BoggartAndroid {
             config = config,
         )
         synchronized(this) {
+            prefsStore = (app as? Application)?.takeIf { config.preferences }?.let(::SharedPreferencesStore)
             overlayController?.stop()
             overlayController = (app as? Application)?.takeIf { config.overlay }?.let {
                 OverlayController(it, config.overlayWindowMs, config.overlayFilter, overlayPlacement(config)).apply { start() }
@@ -249,6 +260,7 @@ public object BoggartAndroid {
             savedRules = { savedRules?.let(::SavedControlStore) },
             presetRules = { presetRules?.let(::PresetControlStore) },
             info = { mapOf("packageName" to packageName, "socket" to "localabstract:$socketName") },
+            prefs = { prefsStore },
         )
         val server = ControlServer(socketName, control, BoggartMcp(control)) { message, error -> Log.w(TAG, message, error) }
         if (!server.start()) return null

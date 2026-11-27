@@ -1,0 +1,121 @@
+package io.github.hyunchan.boggart.control
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/**
+ * 앱의 키-값 설정 파일(Android SharedPreferences)을 원격 제어로 읽고 쓰는 창구. 플랫폼 모듈이 구현한다.
+ *
+ * 파일 이름은 앱이 `getSharedPreferences`에 넘기는 이름이다(확장자 없음).
+ */
+public interface ControlPrefsStore {
+    /** 저장된 파일 이름. 한 번도 쓰지 않은 파일은 없다. */
+    public suspend fun files(): List<String>
+
+    /** [file]의 모든 값. 파일이 없으면 빈 맵. 지원하지 않는 타입의 값은 뺀다. */
+    public suspend fun read(file: String): Map<String, PrefValue>
+
+    /** [key]에 [value]를 쓴다. null이면 키를 지운다. 파일이 없으면 만든다. */
+    public suspend fun write(file: String, key: String, value: PrefValue?)
+
+    /** [file]의 모든 키를 지운다. */
+    public suspend fun clear(file: String)
+}
+
+/** SharedPreferences가 담을 수 있는 값. [typeName]은 원격 제어 JSON의 `type`이다. */
+public sealed interface PrefValue {
+    public val typeName: String
+
+    public data class StringValue(public val value: String) : PrefValue {
+        override val typeName: String get() = "string"
+    }
+
+    public data class IntValue(public val value: Int) : PrefValue {
+        override val typeName: String get() = "int"
+    }
+
+    public data class LongValue(public val value: Long) : PrefValue {
+        override val typeName: String get() = "long"
+    }
+
+    public data class FloatValue(public val value: Float) : PrefValue {
+        override val typeName: String get() = "float"
+    }
+
+    public data class BooleanValue(public val value: Boolean) : PrefValue {
+        override val typeName: String get() = "boolean"
+    }
+
+    public data class StringSetValue(public val value: Set<String>) : PrefValue {
+        override val typeName: String get() = "stringSet"
+    }
+
+    public companion object {
+        /** `type`에 쓸 수 있는 이름. */
+        public val TYPE_NAMES: List<String> = listOf("string", "int", "long", "float", "boolean", "stringSet")
+    }
+}
+
+/** [PrefValue]와 원격 제어 JSON(`{"type", "value"}`) 사이의 변환. */
+internal object PrefsJson {
+    /**
+     * EncryptedSharedPreferences(androidx.security)가 파일에 두는 키. 이 키가 있으면 키와 값이 암호문이라
+     * 쓰면 앱이 읽지 못하는 값이 된다.
+     */
+    private val ENCRYPTED_KEYSETS = setOf(
+        "__androidx_security_crypto_encrypted_prefs_key_keyset__",
+        "__androidx_security_crypto_encrypted_prefs_value_keyset__",
+    )
+
+    fun isEncrypted(values: Map<String, PrefValue>): Boolean = values.keys.any { it in ENCRYPTED_KEYSETS }
+
+    fun file(name: String, values: Map<String, PrefValue>): JsonObject = buildJsonObject {
+        put("name", name)
+        put("encrypted", isEncrypted(values))
+        put("values", JsonObject(values.toSortedMap().mapValues { (_, value) -> value(value) }))
+    }
+
+    fun value(value: PrefValue): JsonObject = buildJsonObject {
+        put("type", value.typeName)
+        put(
+            "value",
+            when (value) {
+                is PrefValue.StringValue -> JsonPrimitive(value.value)
+                is PrefValue.IntValue -> JsonPrimitive(value.value)
+                is PrefValue.LongValue -> JsonPrimitive(value.value)
+                is PrefValue.FloatValue -> JsonPrimitive(value.value)
+                is PrefValue.BooleanValue -> JsonPrimitive(value.value)
+                is PrefValue.StringSetValue -> JsonArray(value.value.sorted().map(::JsonPrimitive))
+            },
+        )
+    }
+
+    /** [type] 타입으로 [element]를 읽는다. 맞지 않으면 사람이 읽을 이유를 담은 [IllegalArgumentException]. */
+    fun parse(type: String, element: JsonElement): PrefValue {
+        val primitive = element as? JsonPrimitive
+        fun fail(expected: String): Nothing = throw IllegalArgumentException("A $type value must be $expected, not $element.")
+        if (element is JsonNull) throw IllegalArgumentException("'value' can't be null. Delete the key instead.")
+        return when (type) {
+            "string" -> PrefValue.StringValue(primitive?.takeIf { it.isString }?.content ?: fail("a JSON string"))
+            "int" -> PrefValue.IntValue(primitive?.takeIf { !it.isString }?.content?.toIntOrNull() ?: fail("a whole number from ${Int.MIN_VALUE} to ${Int.MAX_VALUE}"))
+            "long" -> PrefValue.LongValue(primitive?.takeIf { !it.isString }?.content?.toLongOrNull() ?: fail("a whole number"))
+            "float" -> PrefValue.FloatValue(
+                primitive?.takeIf { !it.isString }?.content?.toFloatOrNull()?.takeIf { it.isFinite() } ?: fail("a finite number"),
+            )
+            "boolean" -> PrefValue.BooleanValue(primitive?.takeIf { !it.isString }?.booleanOrNull ?: fail("true or false"))
+            "stringSet" -> {
+                val array = element as? JsonArray ?: fail("an array of strings")
+                PrefValue.StringSetValue(
+                    array.mapTo(LinkedHashSet()) { item -> (item as? JsonPrimitive)?.takeIf { it.isString }?.content ?: fail("an array of strings") },
+                )
+            }
+            else -> throw IllegalArgumentException("Unknown type '$type'. Use one of ${PrefValue.TYPE_NAMES.joinToString()}.")
+        }
+    }
+}

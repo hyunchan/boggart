@@ -29,6 +29,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +59,8 @@ fun TodoListScreen(onOpen: (Int) -> Unit, modifier: Modifier = Modifier) {
     var attempt by rememberSaveable { mutableIntStateOf(0) }
     var state by remember { mutableStateOf<LoadState<List<Todo>>>(LoadState.Loading) }
     var refreshing by remember { mutableStateOf(false) }
+    val hideCompleted by remember { SamplePrefs.hideCompleted(context) }.collectAsState(initial = false)
+    val launchCount = remember { SamplePrefs.launchCount(context) }
     LaunchedEffect(attempt) {
         if (!refreshing) state = LoadState.Loading
         state = load { Network.todos() }
@@ -67,8 +70,22 @@ fun TodoListScreen(onOpen: (Int) -> Unit, modifier: Modifier = Modifier) {
         modifier = modifier,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.todos_title)) },
-                actions = { TextButton(onClick = { BoggartAndroid.openUi(context) }) { Text(stringResource(R.string.open_boggart)) } },
+                title = {
+                    Column {
+                        Text(stringResource(R.string.todos_title))
+                        Text(
+                            stringResource(R.string.launch_count, launchCount),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                actions = {
+                    TextButton(onClick = { SamplePrefs.setHideCompleted(context, !hideCompleted) }) {
+                        Text(stringResource(if (hideCompleted) R.string.show_completed else R.string.hide_completed))
+                    }
+                    TextButton(onClick = { BoggartAndroid.openUi(context) }) { Text(stringResource(R.string.open_boggart)) }
+                },
             )
         },
     ) { padding ->
@@ -84,8 +101,9 @@ fun TodoListScreen(onOpen: (Int) -> Unit, modifier: Modifier = Modifier) {
                 is LoadState.Loaded -> if (current.value.isEmpty()) {
                     StateMessage(stringResource(R.string.empty_title), stringResource(R.string.empty_message), onRetry = null)
                 } else {
+                    val shown = if (hideCompleted) current.value.filterNot { it.completed } else current.value
                     LazyColumn(modifier = Modifier.fillMaxSize()) {
-                        items(current.value, key = { it.id }) { todo ->
+                        items(shown, key = { it.id }) { todo ->
                             TodoRow(todo, onClick = { onOpen(todo.id) })
                             HorizontalDivider()
                         }

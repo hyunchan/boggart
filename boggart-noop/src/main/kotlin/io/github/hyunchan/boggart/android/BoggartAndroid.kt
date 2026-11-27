@@ -24,6 +24,7 @@ public object BoggartAndroid {
         public var overlayExtraHorizontalDp: Int = 0
         public var overlayExtraVerticalDp: Int = 0
         public var remoteControl: Boolean = true
+        public var preferences: Boolean = true
     }
 
     /** 설정 블록은 실행하지만 아무것도 등록하지 않는다. */

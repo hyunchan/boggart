@@ -317,6 +317,26 @@ curl -X POST localhost:8765/reset
 
 Pass `since` to `/calls/wait` so that a call made before the wait starts isn't missed. Failures return a non-2xx status with `{"error": {"code", "message"}}`. To turn remote control off, set `remoteControl = false` (see [Configuration](#configuration)).
 
+### Changing SharedPreferences
+
+Remote control can also read and change the app's SharedPreferences, so you can put the app into a state without reinstalling it or clearing its data. Boggart edits through the same `SharedPreferences` instance the app uses, so the app's change listeners are called and nothing has to restart. A value the app reads only once at startup takes effect after you restart the app.
+
+| Command | What it does |
+|---|---|
+| `GET /prefs` | Every file with each value and its type. A file is named as the app passes it to `getSharedPreferences` |
+| `GET /prefs/{file}` | One file |
+| `PUT /prefs/{file}/{key}` | `{"value": false}` sets a value. A new key needs a `type`: `string`, `int`, `long`, `float`, `boolean` or `stringSet` (an array of strings). An existing key keeps its type |
+| `DELETE /prefs/{file}/{key}` | Removes a key, as if the app had never written it |
+| `DELETE /prefs/{file}` | Removes every key in a file |
+
+```bash
+curl -X PUT localhost:8765/prefs/settings/launch_count -d '{"value": 0}'
+curl -X PUT localhost:8765/prefs/session/token -d '{"type": "string", "value": "expired"}'
+curl -X DELETE localhost:8765/prefs/settings/last_seen_version
+```
+
+Percent-encode a `/` in a key as `%2F`. Files written with `EncryptedSharedPreferences` are listed with `"encrypted": true` and can't be changed. `POST /reset` doesn't undo these changes. To turn this off, set `preferences = false`.
+
 ### Using it from an AI agent (MCP)
 
 The same socket also speaks [MCP](https://modelcontextprotocol.io) at `/mcp`, so agents get the commands as tools with typed inputs, including a full schema for rules. After `adb forward`, register it once. For Claude Code:
@@ -325,9 +345,9 @@ The same socket also speaks [MCP](https://modelcontextprotocol.io) at `/mcp`, so
 claude mcp add --transport http boggart http://localhost:8765/mcp
 ```
 
-Other clients that support Streamable HTTP servers take the same URL. The tools are `boggart_status`, `boggart_set_mode`, `boggart_reset`, `boggart_list_calls`, `boggart_get_call`, `boggart_wait_for_call`, `boggart_list_rules`, `boggart_put_rule`, `boggart_set_rule_enabled`, `boggart_delete_rule` and `boggart_import_rules`. The server keeps no session, so it keeps working after the app restarts as long as the forward is in place. Run `adb forward` again after reconnecting the device.
+Other clients that support Streamable HTTP servers take the same URL. The tools are `boggart_status`, `boggart_set_mode`, `boggart_reset`, `boggart_list_calls`, `boggart_get_call`, `boggart_wait_for_call`, `boggart_list_rules`, `boggart_put_rule`, `boggart_set_rule_enabled`, `boggart_delete_rule`, `boggart_import_rules`, `boggart_get_prefs`, `boggart_put_pref` and `boggart_delete_pref`. The server keeps no session, so it keeps working after the app restarts as long as the forward is in place. Run `adb forward` again after reconnecting the device.
 
-**Choosing between curl and MCP.** Agents that can run shell commands (such as Claude Code) and test scripts can use every feature with the curl commands above. MCP is useful in clients without a shell, or when you want inputs checked against the rule schema. The tool definitions, rule schema included, come to about 20 KB, and depending on the client they may stay in the session's context throughout.
+**Choosing between curl and MCP.** Agents that can run shell commands (such as Claude Code) and test scripts can use every feature with the curl commands above. MCP is useful in clients without a shell, or when you want inputs checked against the rule schema. The tool definitions, rule schema included, come to about 21 KB, and depending on the client they may stay in the session's context throughout.
 
 ## Configuration
 
@@ -348,6 +368,7 @@ class App : Application() {
             loadAssets = true        // load presets
             persistence = true       // keep saved rules and preset switches across restarts
             remoteControl = true     // accept commands over adb (see above)
+            preferences = true       // let remote control read and change SharedPreferences
         }
     }
 }
@@ -402,12 +423,20 @@ The `sample` module is a small to-do app that calls the public test API [JSONPla
 
 Tap **Boggart** at the top right, open **Rules**, switch a preset on, then pull to refresh or open a to-do.
 
+The app also keeps two settings in the SharedPreferences file `settings`, to try [Changing SharedPreferences](#changing-sharedpreferences) with no setup. **Hide done** (`hide_completed`) is watched with a change listener, so the list changes as soon as you set it. The launch count under the title (`launch_count`) is read once when the app starts, so a change shows after a restart.
+
+```bash
+curl -X PUT localhost:8765/prefs/settings/hide_completed -d '{"value": true}'
+curl -X PUT localhost:8765/prefs/settings/launch_count -d '{"value": 99}'   # restart the app to see 100
+```
+
 ## Known limitations
 
 - **Header matching differs by client.** With OkHttp, Boggart sees only the headers your app sets itself, not ones OkHttp adds later such as `Content-Type` or `User-Agent`. With Ktor it also sees headers added by plugins. Use header conditions for auth and custom headers.
 - **Ktor engine instances.** If you wrap an engine instance (`HttpClient(engine.withBoggart())`), the client won't close it, as is usual in Ktor. If you wrap the factory (`HttpClient(OkHttp.withBoggart())`), the client closes it.
 - **Bubble over dialogs.** The bubble isn't shown over dialogs or bottom sheets. Close them first, or open Boggart with `BoggartAndroid.openUi(context)`.
 - **Screens without content.** The bubble isn't attached to an activity that never calls `setContentView`, such as a login SDK's screen that only launches a Custom Tab. Calls made while it's open are still captured, and remote control keeps working.
+- **SharedPreferences in other processes.** Boggart changes the instance in the process that answers remote control, usually the main one. Another process that already has the file open sees the change the next time it loads the file.
 - **Streaming and very large responses.** `text/event-stream` responses, and responses larger than the body limit, can't be captured or edited. Stub responses still work for them.
 
 ## Licence

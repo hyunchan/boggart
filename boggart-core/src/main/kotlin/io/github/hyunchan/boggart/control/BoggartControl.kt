@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -34,6 +35,7 @@ import kotlinx.serialization.json.putJsonObject
  * @param savedRules 저장 규칙 출처. 저장을 쓰지 않으면 null. 설치가 바뀌어도 최신 출처를 보도록 매번 부른다.
  * @param presetRules 프리셋 출처. 없으면 null.
  * @param info 상태 응답의 `app`에 실을 값(패키지 이름 등).
+ * @param prefs 앱의 SharedPreferences. 쓰지 않으면 null.
  */
 public class BoggartControl(
     private val engine: BoggartEngine = Boggart.engine,
@@ -41,6 +43,7 @@ public class BoggartControl(
     private val savedRules: () -> ControlRuleStore? = { null },
     private val presetRules: () -> ControlRuleStore? = { null },
     private val info: () -> Map<String, String> = { emptyMap() },
+    private val prefs: () -> ControlPrefsStore? = { null },
 ) {
     private val log get() = engine.exchangeLog
 
@@ -228,6 +231,50 @@ public class BoggartControl(
             "Remove every rule in one editable source.",
             params = listOf(ControlParam("source", "query", "temporary or saved.", required = true, enum = listOf(TEMPORARY, SAVED))),
         ) { clearRules(it) },
+        ControlCommand(
+            "prefs.list",
+            "GET",
+            "/prefs",
+            "Every SharedPreferences file of the app with each value and its type. " +
+                "Files written with EncryptedSharedPreferences are marked 'encrypted' and can't be changed.",
+            tool = ControlTool("boggart_get_prefs"),
+        ) { listPrefs() },
+        ControlCommand("prefs.get", "GET", "/prefs/{file}", "One SharedPreferences file.", params = listOf(FILE_PARAM)) { getPrefs(it) },
+        ControlCommand(
+            "prefs.put",
+            "PUT",
+            "/prefs/{file}/{key}",
+            "Set one SharedPreferences value, creating the key or file if needed. The app's change listeners are called; " +
+                "a value the app read only at startup takes effect after an app restart. 'type' defaults to the key's current type. " +
+                "An existing key keeps its type: delete it first to change the type.",
+            params = listOf(FILE_PARAM, KEY_PARAM),
+            body = PREF_BODY,
+            tool = ControlTool(
+                "boggart_put_pref",
+                bodyProperties = mapOf(
+                    "type" to RuleSchema.enumOf(PrefValue.TYPE_NAMES, "Value type. Required for a new key; defaults to the current type."),
+                    "value" to buildJsonObject {
+                        put("description", "The value: a string, a number, true/false, or an array of strings for stringSet.")
+                    },
+                ),
+                requiredBody = listOf("value"),
+            ),
+        ) { putPref(it) },
+        ControlCommand(
+            "prefs.delete",
+            "DELETE",
+            "/prefs/{file}/{key}",
+            "Remove one SharedPreferences key, as if the app had never written it.",
+            params = listOf(FILE_PARAM, KEY_PARAM),
+            tool = ControlTool("boggart_delete_pref"),
+        ) { deletePref(it) },
+        ControlCommand(
+            "prefs.clear",
+            "DELETE",
+            "/prefs/{file}",
+            "Remove every key in one SharedPreferences file.",
+            params = listOf(FILE_PARAM),
+        ) { clearPrefs(it) },
     )
 
     /** [request]를 처리한다. 실패도 예외가 아니라 오류 응답으로 돌려준다. */
@@ -535,6 +582,100 @@ public class BoggartControl(
         throw ControlException(400, "INVALID_RULE", e.message.orEmpty())
     }
 
+    // ---- SharedPreferences ----
+
+    private fun prefsStore(): ControlPrefsStore =
+        prefs() ?: throw ControlException(409, "PREFS_DISABLED", "SharedPreferences access is turned off in this app (preferences = false).")
+
+    private fun ControlCall.prefsFile(): String {
+        val file = pathParams.getValue("file")
+        if ('/' in file) throw badRequest("A SharedPreferences file name can't contain '/'.")
+        return file
+    }
+
+    private suspend fun existingPrefs(store: ControlPrefsStore, file: String): Map<String, PrefValue> {
+        if (file !in store.files()) throw ControlException(404, "PREFS_NOT_FOUND", "No SharedPreferences file '$file'. GET /prefs lists them.")
+        return store.read(file)
+    }
+
+    private fun requireWritable(file: String, values: Map<String, PrefValue>) {
+        if (PrefsJson.isEncrypted(values)) throw readOnly("'$file' is written with EncryptedSharedPreferences; its keys and values are encrypted.")
+    }
+
+    private suspend fun listPrefs(): JsonObject {
+        val store = prefsStore()
+        val files = store.files().sorted().map { PrefsJson.file(it, store.read(it)) }
+        return buildJsonObject { put("files", JsonArray(files)) }
+    }
+
+    private suspend fun getPrefs(call: ControlCall): JsonObject {
+        val store = prefsStore()
+        val file = call.prefsFile()
+        return buildJsonObject { put("file", PrefsJson.file(file, existingPrefs(store, file))) }
+    }
+
+    private suspend fun putPref(call: ControlCall): JsonObject {
+        val store = prefsStore()
+        val file = call.prefsFile()
+        val key = call.pathParams.getValue("key")
+        val body = call.jsonBody()
+        requireOnlyKeys(body, "type", "value")
+        val values = store.read(file)
+        requireWritable(file, values)
+        val previous = values[key]
+        val type = when (val given = body["type"]) {
+            null -> previous?.typeName ?: throw badRequest("'$key' doesn't exist in '$file' yet, so give a 'type': ${PrefValue.TYPE_NAMES.joinToString()}.")
+            else -> (given as? JsonPrimitive)?.takeIf { it.isString }?.content ?: throw badRequest("'type' must be a string.")
+        }
+        if (previous != null && previous.typeName != type) {
+            throw ControlException(
+                409,
+                "TYPE_MISMATCH",
+                "'$key' is stored as ${previous.typeName}; the app would fail to read it as $type. Delete the key first to change its type.",
+            )
+        }
+        val value = try {
+            PrefsJson.parse(type, body["value"] ?: throw badRequest("Body needs a 'value'."))
+        } catch (e: IllegalArgumentException) {
+            throw badRequest(e.message.orEmpty())
+        }
+        store.write(file, key, value)
+        return buildJsonObject {
+            put("file", file)
+            put("key", key)
+            put("created", previous == null)
+            put("previous", previous?.let(PrefsJson::value) ?: JsonNull)
+            put("value", PrefsJson.value(value))
+        }
+    }
+
+    private suspend fun deletePref(call: ControlCall): JsonObject {
+        val store = prefsStore()
+        val file = call.prefsFile()
+        val key = call.pathParams.getValue("key")
+        val values = existingPrefs(store, file)
+        requireWritable(file, values)
+        val previous = values[key] ?: throw ControlException(404, "PREF_NOT_FOUND", "No key '$key' in '$file'.")
+        store.write(file, key, null)
+        return buildJsonObject {
+            put("file", file)
+            put("key", key)
+            put("deleted", PrefsJson.value(previous))
+        }
+    }
+
+    private suspend fun clearPrefs(call: ControlCall): JsonObject {
+        val store = prefsStore()
+        val file = call.prefsFile()
+        val values = existingPrefs(store, file)
+        requireWritable(file, values)
+        store.clear(file)
+        return buildJsonObject {
+            put("file", file)
+            put("removed", values.size)
+        }
+    }
+
     // ---- 공통 ----
 
     private fun ControlCall.jsonBody(): JsonObject {
@@ -595,6 +736,9 @@ public class BoggartControl(
             ControlParam("host", "query", "Exact host."),
             ControlParam("path", "query", "Path glob as in rule matchers: * is one segment, ** is any number of segments."),
         )
+        val FILE_PARAM = ControlParam("file", "path", "SharedPreferences file name, as the app passes it to getSharedPreferences.", required = true)
+        val KEY_PARAM = ControlParam("key", "path", "Key in the file.", required = true)
+        const val PREF_BODY = """{"type"?: "string" | "int" | "long" | "float" | "boolean" | "stringSet", "value": <value>}"""
         const val RULE_BODY = """A rule as in rules.json: {"name"?, "matcher"?: {"method", "host", "path", "query", "headers"}, """ +
             """"override": {"type": "replace" | "patch" | "jsonPatch" | "fail", ...}, "enabled"?}. The id comes from the path."""
 

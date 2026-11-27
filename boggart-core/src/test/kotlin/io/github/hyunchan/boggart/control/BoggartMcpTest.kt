@@ -84,12 +84,13 @@ class BoggartMcpTest {
     }
 
     @Test
-    fun `tools list exposes the eleven tools with closed schemas`() = runTest {
+    fun `tools list exposes the fourteen tools with closed schemas`() = runTest {
         val tools = rpc("tools/list").getValue("result").jsonObject.getValue("tools").jsonArray.map { it.jsonObject }
         assertEquals(
             listOf(
                 "boggart_status", "boggart_set_mode", "boggart_reset", "boggart_list_calls", "boggart_wait_for_call", "boggart_get_call",
                 "boggart_list_rules", "boggart_put_rule", "boggart_set_rule_enabled", "boggart_delete_rule", "boggart_import_rules",
+                "boggart_get_prefs", "boggart_put_pref", "boggart_delete_pref",
             ),
             tools.map { it.getValue("name").jsonPrimitive.content },
         )
