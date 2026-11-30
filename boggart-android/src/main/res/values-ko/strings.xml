@@ -317,4 +317,6 @@
     <string name="boggart_prefs_cleared">파일을 비웠습니다</string>
     <string name="boggart_tab_network">네트워크</string>
     <string name="boggart_tab_storage">저장소</string>
+    <string name="boggart_kind_data_store">DataStore</string>
+    <string name="boggart_prefs_bytes_readonly">%1$d바이트. 바이트 배열은 여기서 고칠 수 없고, 키를 지우거나 되돌릴 수만 있습니다.</string>
 </resources>

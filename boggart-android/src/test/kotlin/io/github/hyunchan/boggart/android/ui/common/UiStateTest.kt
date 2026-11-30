@@ -141,7 +141,8 @@ class UiStateTest {
             Screen.Rules,
             Screen.CallDetail(42),
             Screen.RuleEdit("a:b"),
-            Screen.PrefsFile("com.example_preferences"),
+            Screen.StorageFile("sharedPreferences", "com.example_preferences"),
+            Screen.StorageFile("dataStore", "a:b"),
         ).forEach {
             assertEquals(it, Screen.decode(it.encode()))
         }

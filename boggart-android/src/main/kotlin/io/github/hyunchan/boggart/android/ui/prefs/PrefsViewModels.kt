@@ -8,6 +8,7 @@ import io.github.hyunchan.boggart.android.ui.common.UiEffect
 import io.github.hyunchan.boggart.android.ui.common.UiMessage
 import io.github.hyunchan.boggart.control.PrefValue
 import io.github.hyunchan.boggart.control.StorageEditor
+import io.github.hyunchan.boggart.control.StorageKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -21,9 +22,13 @@ import kotlinx.coroutines.launch
 /** 파일 목록의 한 줄. [changedCount]는 Boggart가 바꾼 키 수(지운 키 포함). */
 internal data class PrefsFileRow(val name: String, val keyCount: Int, val changedCount: Int, val encrypted: Boolean)
 
+/** 저장소 탭의 섹션 하나. [kind]는 저장 방식([StorageKind])이다. */
+internal data class StorageSection(val kind: String, val files: List<PrefsFileRow>)
+
+/** [sections]는 켜진 저장 방식만, SharedPreferences · DataStore 순서다. */
 internal data class StorageState(
     val loading: Boolean = true,
-    val files: List<PrefsFileRow> = emptyList(),
+    val sections: List<StorageSection> = emptyList(),
     val changedCount: Int = 0,
 )
 
@@ -35,7 +40,7 @@ internal sealed interface StorageIntent {
     data object RestoreAll : StorageIntent
 }
 
-/** 저장소 탭(지금은 SharedPreferences 파일 목록). 값은 흐름이 아니라 파일이라, 화면이 보일 때와 편집 뒤에 다시 읽는다. */
+/** 저장소 탭. 저장 방식별 파일 목록이다. 값은 흐름이 아니라 파일이라, 화면이 보일 때와 편집 뒤에 다시 읽는다. */
 internal class StorageViewModel(private val store: BoggartStore) : ViewModel() {
     private val effectChannel = Channel<UiEffect>(Channel.BUFFERED)
     val effects: Flow<UiEffect> = effectChannel.receiveAsFlow()
@@ -48,7 +53,7 @@ internal class StorageViewModel(private val store: BoggartStore) : ViewModel() {
             StorageIntent.Refresh -> viewModelScope.launch { load() }
             StorageIntent.RestoreAll -> viewModelScope.launch {
                 try {
-                    store.restoreAllPrefs()
+                    store.restoreAllStorage()
                     effectChannel.send(UiEffect.Message(UiMessage(R.string.boggart_riddikulus_done, emptyList())))
                 } catch (e: CancellationException) {
                     throw e
@@ -61,15 +66,20 @@ internal class StorageViewModel(private val store: BoggartStore) : ViewModel() {
     }
 
     private suspend fun load() {
-        val editor = store.prefs ?: return mutableState.update { it.copy(loading = false) }
         try {
-            val changes = editor.changes()
-            val changedPerFile = changes.groupingBy { it.file }.eachCount()
-            val rows = editor.files().sorted().map { name ->
-                val values = editor.read(name)
-                PrefsFileRow(name, values.size, changedPerFile[name] ?: 0, StorageEditor.isEncrypted(values))
+            var changedCount = 0
+            val sections = StorageKind.ALL.mapNotNull { kind ->
+                val editor = store.storage[kind] ?: return@mapNotNull null
+                val changes = editor.changes()
+                changedCount += changes.size
+                val changedPerFile = changes.groupingBy { it.file }.eachCount()
+                val rows = editor.files().sorted().map { name ->
+                    val values = editor.read(name)
+                    PrefsFileRow(name, values.size, changedPerFile[name] ?: 0, StorageEditor.isEncrypted(values))
+                }
+                StorageSection(kind, rows)
             }
-            mutableState.value = StorageState(loading = false, files = rows, changedCount = changes.size)
+            mutableState.value = StorageState(loading = false, sections = sections, changedCount = changedCount)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -86,6 +96,7 @@ internal class StorageViewModel(private val store: BoggartStore) : ViewModel() {
 internal data class PrefEntry(val key: String, val value: PrefValue?, val changed: Boolean = false, val original: PrefValue? = null)
 
 internal data class PrefsFileState(
+    val kind: String,
     val name: String,
     val loading: Boolean = true,
     val encrypted: Boolean = false,
@@ -101,12 +112,12 @@ internal sealed interface PrefsFileIntent {
     data object Clear : PrefsFileIntent
 }
 
-/** SharedPreferences 파일 하나의 키와 편집. 쓰기는 앱에 바로 반영되므로 저장 단계가 따로 없다. */
-internal class PrefsFileViewModel(private val name: String, private val store: BoggartStore) : ViewModel() {
+/** 저장된 파일 하나(SharedPreferences 파일 또는 등록한 DataStore)의 키와 편집. 쓰기는 앱에 바로 반영되므로 저장 단계가 따로 없다. */
+internal class PrefsFileViewModel(private val kind: String, private val name: String, private val store: BoggartStore) : ViewModel() {
     private val effectChannel = Channel<UiEffect>(Channel.BUFFERED)
     val effects: Flow<UiEffect> = effectChannel.receiveAsFlow()
 
-    private val mutableState = MutableStateFlow(PrefsFileState(name))
+    private val mutableState = MutableStateFlow(PrefsFileState(kind, name))
     val state: StateFlow<PrefsFileState> = mutableState.asStateFlow()
 
     /** 시작할 때만 읽는 값이 있다는 안내는 이 화면에서 처음 저장할 때 한 번만 붙인다. */
@@ -117,7 +128,7 @@ internal class PrefsFileViewModel(private val name: String, private val store: B
             PrefsFileIntent.Refresh -> viewModelScope.launch { guarded { load() } }
             is PrefsFileIntent.Save -> viewModelScope.launch {
                 guarded {
-                    store.writePref(name, intent.key, intent.value)
+                    store.writeValue(kind, name, intent.key, intent.value)
                     load()
                     message(if (hinted) R.string.boggart_prefs_saved else R.string.boggart_prefs_saved_hint)
                     hinted = true
@@ -125,7 +136,7 @@ internal class PrefsFileViewModel(private val name: String, private val store: B
             }
             is PrefsFileIntent.Delete -> viewModelScope.launch {
                 guarded {
-                    store.writePref(name, intent.key, null)
+                    store.writeValue(kind, name, intent.key, null)
                     load()
                     message(R.string.boggart_prefs_deleted)
                 }
@@ -133,14 +144,14 @@ internal class PrefsFileViewModel(private val name: String, private val store: B
             is PrefsFileIntent.Add -> onIntent(PrefsFileIntent.Save(intent.key, intent.value))
             is PrefsFileIntent.Restore -> viewModelScope.launch {
                 guarded {
-                    store.restorePref(name, intent.key)
+                    store.restoreValue(kind, name, intent.key)
                     load()
                     message(R.string.boggart_prefs_restored)
                 }
             }
             PrefsFileIntent.Clear -> viewModelScope.launch {
                 guarded {
-                    store.clearPrefs(name)
+                    store.clearFile(kind, name)
                     load()
                     message(R.string.boggart_prefs_cleared)
                 }
@@ -149,12 +160,13 @@ internal class PrefsFileViewModel(private val name: String, private val store: B
     }
 
     private suspend fun load() {
-        val editor = store.prefs ?: return mutableState.update { it.copy(loading = false) }
+        val editor = store.storage[kind] ?: return mutableState.update { it.copy(loading = false) }
         val values = editor.read(name)
         val originals = editor.changes().filter { it.file == name }.associate { it.key to it.original }
         // Boggart가 지운 키(원래 있었고 지금 없는 키)도 되돌릴 수 있게 줄로 남긴다.
         val keys = (values.keys + originals.filterValues { it != null }.keys).toSortedSet()
         mutableState.value = PrefsFileState(
+            kind = kind,
             name = name,
             loading = false,
             encrypted = StorageEditor.isEncrypted(values),

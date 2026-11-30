@@ -5,6 +5,7 @@ import io.github.hyunchan.boggart.android.ui.common.FakeBoggartStore
 import io.github.hyunchan.boggart.android.ui.common.MainDispatcherExtension
 import io.github.hyunchan.boggart.android.ui.common.UiEffect
 import io.github.hyunchan.boggart.control.PrefValue
+import io.github.hyunchan.boggart.control.StorageKind
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.extension.ExtendWith
@@ -12,6 +13,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+
+private const val SP = StorageKind.SHARED_PREFERENCES
 
 @ExtendWith(MainDispatcherExtension::class)
 class PrefsViewModelsTest {
@@ -32,14 +35,14 @@ class PrefsViewModelsTest {
         vm.onIntent(StorageIntent.Refresh)
         assertEquals(
             listOf(PrefsFileRow("secure", 2, 0, encrypted = true), PrefsFileRow("settings", 2, 0, encrypted = false)),
-            vm.state.value.files,
+            vm.state.value.sections.single().files,
         )
 
-        store.writePref("settings", "launches", PrefValue.IntValue(0))
-        store.writePref("settings", "dark", null)
+        store.writeValue(SP, "settings", "launches", PrefValue.IntValue(0))
+        store.writeValue(SP, "settings", "dark", null)
         vm.onIntent(StorageIntent.Refresh)
         assertEquals(2, vm.state.value.changedCount)
-        assertEquals(PrefsFileRow("settings", 1, 2, encrypted = false), vm.state.value.files[1])
+        assertEquals(PrefsFileRow("settings", 1, 2, encrypted = false), vm.state.value.sections.single().files[1])
     }
 
     @Test
@@ -48,12 +51,12 @@ class PrefsViewModelsTest {
         val vm = StorageViewModel(store)
         vm.onIntent(StorageIntent.Refresh)
         assertFalse(vm.state.value.loading)
-        assertEquals(emptyList(), vm.state.value.files)
+        assertEquals(emptyList(), vm.state.value.sections)
     }
 
     @Test
     fun `saving marks the key as changed with its original value`() = runTest {
-        val vm = PrefsFileViewModel("settings", store)
+        val vm = PrefsFileViewModel(SP, "settings", store)
         vm.onIntent(PrefsFileIntent.Refresh)
         assertEquals(listOf("dark", "launches"), vm.state.value.entries.map { it.key })
         assertFalse(vm.state.value.encrypted)
@@ -75,7 +78,7 @@ class PrefsViewModelsTest {
 
     @Test
     fun `delete removes the key but keeps a row to restore it`() = runTest {
-        val vm = PrefsFileViewModel("settings", store)
+        val vm = PrefsFileViewModel(SP, "settings", store)
         vm.onIntent(PrefsFileIntent.Delete("dark"))
         assertEquals(R.string.boggart_prefs_deleted, vm.nextMessage())
         assertEquals(PrefEntry("dark", null, changed = true, original = PrefValue.BooleanValue(false)), vm.state.value.entries[0])
@@ -84,14 +87,14 @@ class PrefsViewModelsTest {
 
     @Test
     fun `encrypted files are marked`() = runTest {
-        val vm = PrefsFileViewModel("secure", store)
+        val vm = PrefsFileViewModel(SP, "secure", store)
         vm.onIntent(PrefsFileIntent.Refresh)
         assertTrue(vm.state.value.encrypted)
     }
 
     @Test
     fun `a key deleted by Boggart stays listed and can be restored`() = runTest {
-        val vm = PrefsFileViewModel("settings", store)
+        val vm = PrefsFileViewModel(SP, "settings", store)
         vm.onIntent(PrefsFileIntent.Delete("launches"))
         vm.nextMessage()
         assertEquals(PrefEntry("launches", null, changed = true, original = PrefValue.IntValue(3)), vm.state.value.entries[1])
@@ -103,7 +106,7 @@ class PrefsViewModelsTest {
 
     @Test
     fun `add a key and clear the file`() = runTest {
-        val vm = PrefsFileViewModel("settings", store)
+        val vm = PrefsFileViewModel(SP, "settings", store)
         vm.onIntent(PrefsFileIntent.Add("token", PrefValue.StringValue("expired")))
         vm.nextMessage()
         assertEquals(PrefEntry("token", PrefValue.StringValue("expired"), changed = true, original = null), vm.state.value.entries[2])
@@ -118,8 +121,8 @@ class PrefsViewModelsTest {
 
     @Test
     fun `restore all puts every file back`() = runTest {
-        store.writePref("settings", "launches", PrefValue.IntValue(0))
-        store.clearPrefs("settings")
+        store.writeValue(SP, "settings", "launches", PrefValue.IntValue(0))
+        store.clearFile(SP, "settings")
         val vm = StorageViewModel(store)
         vm.onIntent(StorageIntent.Refresh)
         assertEquals(2, vm.state.value.changedCount)
@@ -131,5 +134,25 @@ class PrefsViewModelsTest {
             mapOf<String, PrefValue>("dark" to PrefValue.BooleanValue(false), "launches" to PrefValue.IntValue(3)),
             store.prefsFiles.getValue("settings"),
         )
+    }
+
+    @Test
+    fun `datastore gets its own section and file screen`() = runTest {
+        store.dataStoreRegistered = true
+        store.dataStoreFiles["userPrefs"] = mutableMapOf("ratio" to PrefValue.DoubleValue(0.5), "avatar" to PrefValue.BytesValue(byteArrayOf(1)))
+        val list = StorageViewModel(store)
+        list.onIntent(StorageIntent.Refresh)
+        assertEquals(listOf(SP, StorageKind.DATA_STORE), list.state.value.sections.map { it.kind })
+
+        val vm = PrefsFileViewModel(StorageKind.DATA_STORE, "userPrefs", store)
+        vm.onIntent(PrefsFileIntent.Save("ratio", PrefValue.DoubleValue(1.5)))
+        vm.nextMessage()
+        assertEquals(PrefValue.DoubleValue(1.5), store.dataStoreFiles.getValue("userPrefs")["ratio"])
+        // 같은 이름의 SharedPreferences 파일은 건드리지 않는다.
+        assertEquals(null, store.prefsFiles["userPrefs"])
+
+        list.onIntent(StorageIntent.RestoreAll)
+        list.effects.first()
+        assertEquals(PrefValue.DoubleValue(0.5), store.dataStoreFiles.getValue("userPrefs")["ratio"])
     }
 }

@@ -47,22 +47,22 @@ internal fun HomeScreen(
     onBack: () -> Unit,
     onOpenCall: (Long) -> Unit,
     onOpenRules: () -> Unit,
-    onOpenPrefsFile: (String) -> Unit,
+    onOpenStorageFile: (kind: String, name: String) -> Unit,
 ) {
-    // SharedPreferences를 끈 설치(preferences = false)는 영역이 하나라 탭을 두지 않는다.
-    val prefsAvailable = LocalBoggartStore.current.prefs != null
+    // 저장소에 켜진 저장 방식이 하나도 없으면(preferences = false) 영역이 하나라 탭을 두지 않는다.
+    val storageAvailable = LocalBoggartStore.current.storage.isNotEmpty()
     var tab by rememberSaveable { mutableStateOf(initialTab) }
     val snackbar = remember { SnackbarHostState() }
     HomeContent(
-        tab = if (prefsAvailable) tab else HomeTab.Network,
-        tabs = if (prefsAvailable) HomeTab.entries else emptyList(),
+        tab = if (storageAvailable) tab else HomeTab.Network,
+        tabs = if (storageAvailable) HomeTab.entries else emptyList(),
         onTab = { tab = it },
         onBack = onBack,
         snackbar = snackbar,
     ) { selected, modifier ->
         when (selected) {
             HomeTab.Network -> CallListScreen(onOpenCall = onOpenCall, onOpenRules = onOpenRules, modifier = modifier)
-            HomeTab.Storage -> StorageScreen(onOpenFile = onOpenPrefsFile, snackbar = snackbar, modifier = modifier)
+            HomeTab.Storage -> StorageScreen(onOpenFile = onOpenStorageFile, snackbar = snackbar, modifier = modifier)
         }
     }
 }

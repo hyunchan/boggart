@@ -341,4 +341,6 @@
     <string name="boggart_prefs_cleared">File cleared</string>
     <string name="boggart_tab_network">Network</string>
     <string name="boggart_tab_storage">Storage</string>
+    <string name="boggart_kind_data_store">DataStore</string>
+    <string name="boggart_prefs_bytes_readonly">%1$d bytes. Byte arrays can\'t be edited here; you can delete or restore the key.</string>
 </resources>

@@ -107,20 +107,23 @@ internal interface BoggartStore {
     /** 순차 응답 규칙을 처음부터 다시 시작하게 한다. */
     fun resetSequence(ruleId: String)
 
-    /** 앱의 SharedPreferences를 고치고 되돌리는 창구. 원격 제어와 같은 인스턴스다. `preferences = false`거나 설치 전이면 null. */
-    val prefs: StorageEditor?
+    /**
+     * 켜진 저장 방식([io.github.hyunchan.boggart.control.StorageKind]) → 그 저장소의 편집기. 원격 제어와 같은 인스턴스다.
+     * 비어 있으면 저장소 영역이 없는 설치다(`preferences = false`, 설치 전).
+     */
+    val storage: Map<String, StorageEditor>
 
-    /** [prefs]에 쓴다. null이면 지운다. 화면을 떠나도 끝까지 쓴다. */
-    suspend fun writePref(file: String, key: String, value: PrefValue?)
+    /** 저장 방식 [kind]의 [file]에 쓴다. null이면 지운다. 화면을 떠나도 끝까지 쓴다. */
+    suspend fun writeValue(kind: String, file: String, key: String, value: PrefValue?)
 
     /** [file]의 키를 모두 지운다. 되돌릴 수 있게 기록된다. */
-    suspend fun clearPrefs(file: String)
+    suspend fun clearFile(kind: String, file: String)
 
     /** Boggart가 바꾼 키 하나를 원래 값으로. */
-    suspend fun restorePref(file: String, key: String)
+    suspend fun restoreValue(kind: String, file: String, key: String)
 
-    /** Boggart가 바꾼 값을 모두 원래대로. 되돌린 키 수. */
-    suspend fun restoreAllPrefs(): Int
+    /** Boggart가 바꾼 값을 모든 저장 방식에서 원래대로. 되돌린 키 수. */
+    suspend fun restoreAllStorage(): Int
 }
 
 /** [rules] 중 순차 응답 규칙의 다음 단계. id가 겹치면 엔진이 먼저 보는 규칙을 따른다. */
@@ -201,17 +204,17 @@ internal object GlobalBoggartStore : BoggartStore {
 
     override fun currentSequenceProgress(): Map<String, Int> = sequenceProgressOf(currentRules(), Boggart.engine::nextStep)
 
-    override val prefs: StorageEditor? get() = BoggartAndroid.prefsEditor
+    override val storage: Map<String, StorageEditor> get() = BoggartAndroid.storageEditors()
 
-    override suspend fun writePref(file: String, key: String, value: PrefValue?) = outliving { editor().write(file, key, value) }
+    override suspend fun writeValue(kind: String, file: String, key: String, value: PrefValue?) = outliving { editor(kind).write(file, key, value) }
 
-    override suspend fun clearPrefs(file: String) = outliving { editor().clear(file) }
+    override suspend fun clearFile(kind: String, file: String) = outliving { editor(kind).clear(file) }
 
-    override suspend fun restorePref(file: String, key: String) = outliving { editor().restore(file, key) }.let { }
+    override suspend fun restoreValue(kind: String, file: String, key: String) = outliving { editor(kind).restore(file, key) }.let { }
 
-    override suspend fun restoreAllPrefs(): Int = outliving { editor().restore().size }
+    override suspend fun restoreAllStorage(): Int = outliving { storage.values.sumOf { it.restore().size } }
 
-    private fun editor(): StorageEditor = checkNotNull(prefs) { "SharedPreferences access is turned off" }
+    private fun editor(kind: String): StorageEditor = checkNotNull(storage[kind]) { "$kind is turned off" }
 
     override fun resetSequence(ruleId: String) {
         Boggart.engine.resetSequence(ruleId)

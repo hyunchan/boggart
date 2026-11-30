@@ -7,18 +7,26 @@ import io.github.hyunchan.boggart.android.ui.common.BoggartTheme
 import io.github.hyunchan.boggart.android.ui.home.HomeContent
 import io.github.hyunchan.boggart.android.ui.home.HomeTab
 import io.github.hyunchan.boggart.control.PrefValue
+import io.github.hyunchan.boggart.control.StorageKind
 
 private val PREVIEW_FILES = StorageState(
     loading = false,
-    files = listOf(
-        PrefsFileRow("com.example_preferences", 4, 0, encrypted = false),
-        PrefsFileRow("secure_session", 3, 0, encrypted = true),
-        PrefsFileRow("settings", 6, 3, encrypted = false),
+    sections = listOf(
+        StorageSection(
+            StorageKind.SHARED_PREFERENCES,
+            listOf(
+                PrefsFileRow("com.example_preferences", 4, 0, encrypted = false),
+                PrefsFileRow("secure_session", 3, 0, encrypted = true),
+                PrefsFileRow("settings", 6, 3, encrypted = false),
+            ),
+        ),
+        StorageSection(StorageKind.DATA_STORE, listOf(PrefsFileRow("userPrefs", 3, 1, encrypted = false))),
     ),
-    changedCount = 3,
+    changedCount = 4,
 )
 
 private val PREVIEW_ENTRIES = PrefsFileState(
+    kind = StorageKind.SHARED_PREFERENCES,
     name = "settings",
     loading = false,
     entries = listOf(
@@ -37,7 +45,7 @@ private val PREVIEW_ENTRIES = PrefsFileState(
 private fun StoragePreview() {
     BoggartTheme {
         HomeContent(HomeTab.Storage, HomeTab.entries, onTab = {}, onBack = {}) { _, modifier ->
-            StorageContent(PREVIEW_FILES, onOpenFile = {}, onRestoreAll = {}, modifier = modifier)
+            StorageContent(PREVIEW_FILES, onOpenFile = { _, _ -> }, onRestoreAll = {}, modifier = modifier)
         }
     }
 }
@@ -54,6 +62,7 @@ private fun PrefsFileEncryptedPreview() {
     BoggartTheme {
         PrefsFileContent(
             PrefsFileState(
+                kind = StorageKind.SHARED_PREFERENCES,
                 name = "secure_session",
                 loading = false,
                 encrypted = true,

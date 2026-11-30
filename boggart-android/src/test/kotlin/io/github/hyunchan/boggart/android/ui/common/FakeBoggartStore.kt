@@ -12,6 +12,7 @@ import io.github.hyunchan.boggart.Rule
 import io.github.hyunchan.boggart.control.PrefValue
 import io.github.hyunchan.boggart.control.StorageBackend
 import io.github.hyunchan.boggart.control.StorageEditor
+import io.github.hyunchan.boggart.control.StorageKind
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -87,34 +88,44 @@ internal class FakeBoggartStore(exchanges: List<Exchange> = emptyList()) : Bogga
 
     /** 메모리 SharedPreferences. 테스트가 [prefsFiles]를 직접 채운다. */
     val prefsFiles = sortedMapOf<String, MutableMap<String, PrefValue>>()
+
+    /** 메모리 DataStore. [dataStoreRegistered]일 때만 저장소에 보인다. */
+    val dataStoreFiles = sortedMapOf<String, MutableMap<String, PrefValue>>()
     var prefsEnabled = true
-    private val prefsEditor = StorageEditor(
-        object : StorageBackend {
-            override suspend fun files(): List<String> = prefsFiles.keys.toList()
+    var dataStoreRegistered = false
+    private val prefsEditor = StorageEditor(memoryBackend(prefsFiles))
+    private val dataStoreEditor = StorageEditor(memoryBackend(dataStoreFiles))
 
-            override suspend fun read(file: String): Map<String, PrefValue> = prefsFiles[file].orEmpty().toMap()
+    override val storage: Map<String, StorageEditor>
+        get() = buildMap {
+            if (prefsEnabled) put(StorageKind.SHARED_PREFERENCES, prefsEditor)
+            if (prefsEnabled && dataStoreRegistered) put(StorageKind.DATA_STORE, dataStoreEditor)
+        }
 
-            override suspend fun write(file: String, key: String, value: PrefValue?) {
-                val values = prefsFiles.getOrPut(file) { mutableMapOf() }
-                if (value == null) values.remove(key) else values[key] = value
-            }
+    override suspend fun writeValue(kind: String, file: String, key: String, value: PrefValue?) = storage.getValue(kind).write(file, key, value)
 
-            override suspend fun clear(file: String) {
-                prefsFiles[file]?.clear()
-            }
-        },
-    )
-    override val prefs: StorageEditor? get() = prefsEditor.takeIf { prefsEnabled }
+    override suspend fun clearFile(kind: String, file: String) = storage.getValue(kind).clear(file)
 
-    override suspend fun writePref(file: String, key: String, value: PrefValue?) = checkNotNull(prefs).write(file, key, value)
-
-    override suspend fun clearPrefs(file: String) = checkNotNull(prefs).clear(file)
-
-    override suspend fun restorePref(file: String, key: String) {
-        checkNotNull(prefs).restore(file, key)
+    override suspend fun restoreValue(kind: String, file: String, key: String) {
+        storage.getValue(kind).restore(file, key)
     }
 
-    override suspend fun restoreAllPrefs(): Int = checkNotNull(prefs).restore().size
+    override suspend fun restoreAllStorage(): Int = storage.values.sumOf { it.restore().size }
+
+    private fun memoryBackend(files: MutableMap<String, MutableMap<String, PrefValue>>) = object : StorageBackend {
+        override suspend fun files(): List<String> = files.keys.sorted()
+
+        override suspend fun read(file: String): Map<String, PrefValue> = files[file].orEmpty().toMap()
+
+        override suspend fun write(file: String, key: String, value: PrefValue?) {
+            val values = files.getOrPut(file) { mutableMapOf() }
+            if (value == null) values.remove(key) else values[key] = value
+        }
+
+        override suspend fun clear(file: String) {
+            files[file]?.clear()
+        }
+    }
 
     private fun List<Rule>.upsert(rule: Rule): List<Rule> {
         val index = indexOfFirst { it.id == rule.id }

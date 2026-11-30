@@ -113,7 +113,7 @@ private fun BoggartNavigation(start: List<Screen>, restarts: Flow<List<Screen>>,
                     onBack = ::pop,
                     onOpenCall = { push(Screen.CallDetail(it)) },
                     onOpenRules = { push(Screen.Rules) },
-                    onOpenPrefsFile = { push(Screen.PrefsFile(it)) },
+                    onOpenStorageFile = { kind, name -> push(Screen.StorageFile(kind, name)) },
                 )
             }
             entry<Screen.CallDetail> { screen ->
@@ -121,7 +121,7 @@ private fun BoggartNavigation(start: List<Screen>, restarts: Flow<List<Screen>>,
             }
             entry<Screen.Rules> { RuleListScreen(onBack = ::pop, onOpenRule = { push(Screen.RuleEdit(it)) }) }
             entry<Screen.RuleEdit> { screen -> RuleEditScreen(screen.ruleId, onBack = ::pop) }
-            entry<Screen.PrefsFile> { screen -> PrefsFileScreen(screen.name, onBack = ::pop) }
+            entry<Screen.StorageFile> { screen -> PrefsFileScreen(screen.kind, screen.name, onBack = ::pop) }
         },
     )
 }

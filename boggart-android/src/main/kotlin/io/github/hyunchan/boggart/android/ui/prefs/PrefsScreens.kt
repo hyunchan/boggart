@@ -61,11 +61,12 @@ import io.github.hyunchan.boggart.android.ui.common.PrefInputs
 import io.github.hyunchan.boggart.android.ui.common.PrefKeyError
 import io.github.hyunchan.boggart.android.ui.common.storeViewModel
 import io.github.hyunchan.boggart.control.PrefValue
+import io.github.hyunchan.boggart.control.StorageKind
 
 /** 홈의 저장소 탭. 저장 방식별 섹션에 파일을 나열한다. 탭이 보일 때와 화면에 돌아올 때마다 다시 읽는다. */
 @Composable
 internal fun StorageScreen(
-    onOpenFile: (String) -> Unit,
+    onOpenFile: (kind: String, name: String) -> Unit,
     snackbar: SnackbarHostState,
     modifier: Modifier = Modifier,
     viewModel: StorageViewModel = storeViewModel(::StorageViewModel),
@@ -92,7 +93,7 @@ internal fun StorageScreen(
 @Composable
 internal fun StorageContent(
     state: StorageState,
-    onOpenFile: (String) -> Unit,
+    onOpenFile: (kind: String, name: String) -> Unit,
     onRestoreAll: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -105,13 +106,16 @@ internal fun StorageContent(
             )
         }
         LazyColumn(modifier = Modifier.fillMaxSize()) {
-            item(key = "section:sharedPreferences") { SectionHeader(stringResource(R.string.boggart_prefs_title)) }
-            if (!state.loading && state.files.isEmpty()) {
-                item(key = "empty:sharedPreferences") { EmptyMessage(stringResource(R.string.boggart_prefs_empty)) }
-            }
-            items(state.files, key = { "prefs:${it.name}" }) { file ->
-                FileRow(file, onClick = { onOpenFile(file.name) })
-                HorizontalDivider()
+            state.sections.forEach { section ->
+                item(key = "section:${section.kind}") { SectionHeader(kindLabel(section.kind)) }
+                // DataStore는 등록한 것만 보이므로 비는 일은 SharedPreferences뿐이다.
+                if (!state.loading && section.files.isEmpty()) {
+                    item(key = "empty:${section.kind}") { EmptyMessage(stringResource(R.string.boggart_prefs_empty)) }
+                }
+                items(section.files, key = { "${section.kind}:${it.name}" }) { file ->
+                    FileRow(file, onClick = { onOpenFile(section.kind, file.name) })
+                    HorizontalDivider()
+                }
             }
         }
     }
@@ -157,9 +161,10 @@ private fun FileRow(file: PrefsFileRow, onClick: () -> Unit) {
 /** SharedPreferences 파일 하나. 줄을 누르면 값 편집, boolean은 스위치로 바로 바꾼다. */
 @Composable
 internal fun PrefsFileScreen(
+    kind: String,
     name: String,
     onBack: () -> Unit,
-    viewModel: PrefsFileViewModel = storeViewModel { PrefsFileViewModel(name, it) },
+    viewModel: PrefsFileViewModel = storeViewModel { PrefsFileViewModel(kind, name, it) },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -245,6 +250,7 @@ internal fun PrefsFileContent(
     }
     if (adding) {
         PrefAddDialog(
+            types = StorageKind.writableTypes(state.kind),
             existing = state.entries.map { it.key },
             onAdd = { key, value ->
                 onIntent(PrefsFileIntent.Add(key, value))
@@ -368,7 +374,16 @@ private fun PrefEditDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TypeLabel(value.typeName)
-                PrefValueInput(value, text, parsed, onText = { text = it })
+                if (value is PrefValue.BytesValue) {
+                    // 바이트를 화면에서 고칠 일은 드물고, 잘못 쓰면 앱이 바로 깨진다. 지우기와 되돌리기만 둔다.
+                    Text(
+                        stringResource(R.string.boggart_prefs_bytes_readonly, value.value.size),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    PrefValueInput(value, text, parsed, onText = { text = it })
+                }
                 if (entry.changed) {
                     // 버튼 줄이 이미 셋이라 되돌리기는 원래 값 옆에 둔다.
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -379,8 +394,10 @@ private fun PrefEditDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { (parsed as? PrefInputs.Result.Ok)?.let { onSave(it.value) } }, enabled = parsed is PrefInputs.Result.Ok) {
-                Text(stringResource(R.string.boggart_save))
+            if (value !is PrefValue.BytesValue) {
+                TextButton(onClick = { (parsed as? PrefInputs.Result.Ok)?.let { onSave(it.value) } }, enabled = parsed is PrefInputs.Result.Ok) {
+                    Text(stringResource(R.string.boggart_save))
+                }
             }
         },
         dismissButton = {
@@ -394,9 +411,9 @@ private fun PrefEditDialog(
 
 /** 새 키. 이름, 타입, 값을 받는다. 이미 있는 키 이름은 받지 않는다. */
 @Composable
-private fun PrefAddDialog(existing: List<String>, onAdd: (String, PrefValue) -> Unit, onDismiss: () -> Unit) {
+private fun PrefAddDialog(types: List<String>, existing: List<String>, onAdd: (String, PrefValue) -> Unit, onDismiss: () -> Unit) {
     var key by rememberSaveable { mutableStateOf("") }
-    var type by rememberSaveable { mutableStateOf(PrefValue.TYPE_NAMES.first()) }
+    var type by rememberSaveable { mutableStateOf(types.first()) }
     var text by rememberSaveable { mutableStateOf("") }
     val like = PrefInputs.blank(type)
     val parsed = PrefInputs.parse(like, text)
@@ -417,7 +434,7 @@ private fun PrefAddDialog(existing: List<String>, onAdd: (String, PrefValue) -> 
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                ChoiceRow(PrefValue.TYPE_NAMES, type, label = { it }, onSelect = {
+                ChoiceRow(types, type, label = { it }, onSelect = {
                     type = it
                     text = if (it == "boolean") "false" else ""
                 })
@@ -458,7 +475,7 @@ private fun PrefValueInput(like: PrefValue, text: String, parsed: PrefInputs.Res
         keyboardOptions = KeyboardOptions(
             keyboardType = when (like) {
                 is PrefValue.IntValue, is PrefValue.LongValue -> KeyboardType.Number
-                is PrefValue.FloatValue -> KeyboardType.Decimal
+                is PrefValue.FloatValue, is PrefValue.DoubleValue -> KeyboardType.Decimal
                 else -> KeyboardType.Text
             },
         ),
@@ -477,7 +494,16 @@ private fun TypeLabel(typeName: String) {
 
 private const val MAX_LINES = 8
 
-private val PrefValue.isNumber: Boolean get() = this is PrefValue.IntValue || this is PrefValue.LongValue || this is PrefValue.FloatValue
+@Composable
+private fun kindLabel(kind: String): String = stringResource(
+    when (kind) {
+        StorageKind.DATA_STORE -> R.string.boggart_kind_data_store
+        else -> R.string.boggart_prefs_title
+    },
+)
+
+private val PrefValue.isNumber: Boolean
+    get() = this is PrefValue.IntValue || this is PrefValue.LongValue || this is PrefValue.FloatValue || this is PrefValue.DoubleValue
 
 @Composable
 private fun PrefInputError.message(): String = stringResource(
