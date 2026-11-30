@@ -10,11 +10,11 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * 앱의 키-값 설정 파일(Android SharedPreferences)을 원격 제어로 읽고 쓰는 창구. 플랫폼 모듈이 구현한다.
+ * 앱의 키-값 저장소(SharedPreferences, DataStore Preferences) 하나를 읽고 쓰는 창구. 플랫폼 모듈이 구현한다.
  *
- * 파일 이름은 앱이 `getSharedPreferences`에 넘기는 이름이다(확장자 없음).
+ * 파일 이름은 SharedPreferences면 `getSharedPreferences`에 넘기는 이름(확장자 없음), DataStore면 등록한 이름이다.
  */
-public interface ControlPrefsStore {
+public interface StorageBackend {
     /** 저장된 파일 이름. 한 번도 쓰지 않은 파일은 없다. */
     public suspend fun files(): List<String>
 
@@ -26,6 +26,13 @@ public interface ControlPrefsStore {
 
     /** [file]의 모든 키를 지운다. */
     public suspend fun clear(file: String)
+}
+
+/** 저장 방식 이름. 원격 제어 경로의 `{kind}`이자 화면의 섹션 구분이다. */
+public object StorageKind {
+    public const val SHARED_PREFERENCES: String = "sharedPreferences"
+    public const val DATA_STORE: String = "dataStore"
+    public val ALL: List<String> = listOf(SHARED_PREFERENCES, DATA_STORE)
 }
 
 /** SharedPreferences가 담을 수 있는 값. [typeName]은 원격 제어 JSON의 `type`이다. */

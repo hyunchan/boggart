@@ -35,7 +35,7 @@ import kotlinx.serialization.json.putJsonObject
  * @param savedRules 저장 규칙 출처. 저장을 쓰지 않으면 null. 설치가 바뀌어도 최신 출처를 보도록 매번 부른다.
  * @param presetRules 프리셋 출처. 없으면 null.
  * @param info 상태 응답의 `app`에 실을 값(패키지 이름 등).
- * @param prefs 앱의 SharedPreferences를 고치고 되돌리는 창구. 쓰지 않으면 null.
+ * @param storage 저장 방식([StorageKind]) → 그 저장소를 고치고 되돌리는 편집기. 켜진 방식만 담는다.
  */
 public class BoggartControl(
     private val engine: BoggartEngine = Boggart.engine,
@@ -43,7 +43,7 @@ public class BoggartControl(
     private val savedRules: () -> ControlRuleStore? = { null },
     private val presetRules: () -> ControlRuleStore? = { null },
     private val info: () -> Map<String, String> = { emptyMap() },
-    private val prefs: () -> PrefsEditor? = { null },
+    private val storage: () -> Map<String, StorageEditor> = { emptyMap() },
 ) {
     private val log get() = engine.exchangeLog
 
@@ -232,25 +232,26 @@ public class BoggartControl(
             params = listOf(ControlParam("source", "query", "temporary or saved.", required = true, enum = listOf(TEMPORARY, SAVED))),
         ) { clearRules(it) },
         ControlCommand(
-            "prefs.list",
+            "storage.list",
             "GET",
-            "/prefs",
-            "Every SharedPreferences file of the app with each value and its type, and 'changes': the keys Boggart changed " +
-                "with their values before the change. Files written with EncryptedSharedPreferences are marked 'encrypted' and can't be changed.",
-            tool = ControlTool("boggart_get_prefs"),
-        ) { listPrefs() },
-        ControlCommand("prefs.get", "GET", "/prefs/{file}", "One SharedPreferences file.", params = listOf(FILE_PARAM)) { getPrefs(it) },
+            "/storage",
+            "Every file the app saved, per storage kind (sharedPreferences, dataStore), with each value and its type, and 'changes': " +
+                "the keys Boggart changed with their values before the change. Files written with EncryptedSharedPreferences are marked " +
+                "'encrypted' and can't be changed.",
+            tool = ControlTool("boggart_get_storage"),
+        ) { listStorage() },
+        ControlCommand("storage.get", "GET", "/storage/{kind}/{file}", "One saved file.", params = listOf(KIND_PARAM, FILE_PARAM)) { getFile(it) },
         ControlCommand(
-            "prefs.put",
+            "storage.put",
             "PUT",
-            "/prefs/{file}/{key}",
-            "Set one SharedPreferences value, creating the key or file if needed. The app's change listeners are called; " +
-                "a value the app read only at startup takes effect after an app restart. 'type' defaults to the key's current type. " +
-                "An existing key keeps its type: delete it first to change the type.",
-            params = listOf(FILE_PARAM, KEY_PARAM),
-            body = PREF_BODY,
+            "/storage/{kind}/{file}/{key}",
+            "Set one saved value, creating the key or file if needed. The app sees it right away (SharedPreferences listeners, " +
+                "DataStore flows); a value the app read only at startup takes effect after an app restart. 'type' defaults to the key's " +
+                "current type. An existing key keeps its type: delete it first to change the type.",
+            params = listOf(KIND_PARAM, FILE_PARAM, KEY_PARAM),
+            body = VALUE_BODY,
             tool = ControlTool(
-                "boggart_put_pref",
+                "boggart_put_value",
                 bodyProperties = mapOf(
                     "type" to RuleSchema.enumOf(PrefValue.TYPE_NAMES, "Value type. Required for a new key; defaults to the current type."),
                     "value" to buildJsonObject {
@@ -259,28 +260,28 @@ public class BoggartControl(
                 ),
                 requiredBody = listOf("value"),
             ),
-        ) { putPref(it) },
+        ) { putValue(it) },
         ControlCommand(
-            "prefs.delete",
+            "storage.delete",
             "DELETE",
-            "/prefs/{file}/{key}",
-            "Remove one SharedPreferences key, as if the app had never written it.",
-            params = listOf(FILE_PARAM, KEY_PARAM),
-            tool = ControlTool("boggart_delete_pref"),
-        ) { deletePref(it) },
+            "/storage/{kind}/{file}/{key}",
+            "Remove one saved key, as if the app had never written it.",
+            params = listOf(KIND_PARAM, FILE_PARAM, KEY_PARAM),
+            tool = ControlTool("boggart_delete_value"),
+        ) { deleteValue(it) },
         ControlCommand(
-            "prefs.restore",
+            "storage.restore",
             "POST",
-            "/prefs/restore",
-            "Put back every SharedPreferences value Boggart changed, including after an app restart. reset does this too.",
-        ) { restorePrefs() },
+            "/storage/restore",
+            "Put back every saved value Boggart changed, in every storage kind, including after an app restart. reset does this too.",
+        ) { restoreStorage() },
         ControlCommand(
-            "prefs.clear",
+            "storage.clear",
             "DELETE",
-            "/prefs/{file}",
-            "Remove every key in one SharedPreferences file.",
-            params = listOf(FILE_PARAM),
-        ) { clearPrefs(it) },
+            "/storage/{kind}/{file}",
+            "Remove every key in one saved file.",
+            params = listOf(KIND_PARAM, FILE_PARAM),
+        ) { clearFile(it) },
     )
 
     /** [request]를 처리한다. 실패도 예외가 아니라 오류 응답으로 돌려준다. */
@@ -403,8 +404,9 @@ public class BoggartControl(
         log.clear()
         engine.resetSequences()
         engine.mode = Mode.Active
-        val restored = prefs()?.restore()
-        return JsonObject(status() + ("prefsRestored" to (restored?.let { JsonPrimitive(it.size) } ?: JsonNull)))
+        val editors = storage().values
+        val restored = if (editors.isEmpty()) null else editors.sumOf { it.restore().size }
+        return JsonObject(status() + ("storageRestored" to (restored?.let(::JsonPrimitive) ?: JsonNull)))
     }
 
     // ---- 호출 ----
@@ -589,48 +591,69 @@ public class BoggartControl(
         throw ControlException(400, "INVALID_RULE", e.message.orEmpty())
     }
 
-    // ---- SharedPreferences ----
+    // ---- 저장소 ----
 
-    private fun prefsStore(): PrefsEditor =
-        prefs() ?: throw ControlException(409, "PREFS_DISABLED", "SharedPreferences access is turned off in this app (preferences = false).")
+    private fun ControlCall.editor(): Pair<String, StorageEditor> {
+        val kind = pathParams.getValue("kind")
+        if (kind !in StorageKind.ALL) throw badRequest("Unknown storage kind '$kind'. Use one of ${StorageKind.ALL.joinToString()}.")
+        val editor = storage()[kind] ?: throw ControlException(409, "STORAGE_DISABLED", disabledMessage(kind))
+        return kind to editor
+    }
 
-    private fun ControlCall.prefsFile(): String {
+    private fun disabledMessage(kind: String): String = when (kind) {
+        StorageKind.SHARED_PREFERENCES -> "SharedPreferences access is turned off in this app (preferences = false)."
+        else -> "No DataStore is registered in this app. Register one with withBoggart()."
+    }
+
+    private fun ControlCall.file(): String {
         val file = pathParams.getValue("file")
-        if ('/' in file) throw badRequest("A SharedPreferences file name can't contain '/'.")
+        if ('/' in file) throw badRequest("A file name can't contain '/'.")
         return file
     }
 
-    private suspend fun existingPrefs(store: PrefsEditor, file: String): Map<String, PrefValue> {
-        if (file !in store.files()) throw ControlException(404, "PREFS_NOT_FOUND", "No SharedPreferences file '$file'. GET /prefs lists them.")
-        return store.read(file)
+    private suspend fun existingFile(kind: String, editor: StorageEditor, file: String): Map<String, PrefValue> {
+        if (file !in editor.files()) throw ControlException(404, "FILE_NOT_FOUND", "No $kind file '$file'. GET /storage lists them.")
+        return editor.read(file)
     }
 
     private fun requireWritable(file: String, values: Map<String, PrefValue>) {
         if (PrefsJson.isEncrypted(values)) throw readOnly("'$file' is written with EncryptedSharedPreferences; its keys and values are encrypted.")
     }
 
-    private suspend fun listPrefs(): JsonObject {
-        val store = prefsStore()
-        val files = store.files().sorted().map { PrefsJson.file(it, store.read(it)) }
+    private suspend fun listStorage(): JsonObject {
+        val editors = storage()
         return buildJsonObject {
-            put("files", JsonArray(files))
-            put("changes", JsonArray(store.changes().map { it.toJson() }))
+            put(
+                "storage",
+                JsonArray(
+                    editors.map { (kind, editor) ->
+                        buildJsonObject {
+                            put("kind", kind)
+                            put("files", JsonArray(editor.files().sorted().map { PrefsJson.file(it, editor.read(it)) }))
+                        }
+                    },
+                ),
+            )
+            put("changes", JsonArray(editors.flatMap { (kind, editor) -> editor.changes().map { it.toJson(kind) } }))
         }
     }
 
-    private suspend fun getPrefs(call: ControlCall): JsonObject {
-        val store = prefsStore()
-        val file = call.prefsFile()
-        return buildJsonObject { put("file", PrefsJson.file(file, existingPrefs(store, file))) }
+    private suspend fun getFile(call: ControlCall): JsonObject {
+        val (kind, editor) = call.editor()
+        val file = call.file()
+        return buildJsonObject {
+            put("kind", kind)
+            put("file", PrefsJson.file(file, existingFile(kind, editor, file)))
+        }
     }
 
-    private suspend fun putPref(call: ControlCall): JsonObject {
-        val store = prefsStore()
-        val file = call.prefsFile()
+    private suspend fun putValue(call: ControlCall): JsonObject {
+        val (kind, editor) = call.editor()
+        val file = call.file()
         val key = call.pathParams.getValue("key")
         val body = call.jsonBody()
         requireOnlyKeys(body, "type", "value")
-        val values = store.read(file)
+        val values = editor.read(file)
         requireWritable(file, values)
         val previous = values[key]
         val type = when (val given = body["type"]) {
@@ -649,8 +672,9 @@ public class BoggartControl(
         } catch (e: IllegalArgumentException) {
             throw badRequest(e.message.orEmpty())
         }
-        store.write(file, key, value)
+        editor.write(file, key, value)
         return buildJsonObject {
+            put("kind", kind)
             put("file", file)
             put("key", key)
             put("created", previous == null)
@@ -659,33 +683,35 @@ public class BoggartControl(
         }
     }
 
-    private suspend fun deletePref(call: ControlCall): JsonObject {
-        val store = prefsStore()
-        val file = call.prefsFile()
+    private suspend fun deleteValue(call: ControlCall): JsonObject {
+        val (kind, editor) = call.editor()
+        val file = call.file()
         val key = call.pathParams.getValue("key")
-        val values = existingPrefs(store, file)
+        val values = existingFile(kind, editor, file)
         requireWritable(file, values)
-        val previous = values[key] ?: throw ControlException(404, "PREF_NOT_FOUND", "No key '$key' in '$file'.")
-        store.write(file, key, null)
+        val previous = values[key] ?: throw ControlException(404, "KEY_NOT_FOUND", "No key '$key' in $kind file '$file'.")
+        editor.write(file, key, null)
         return buildJsonObject {
+            put("kind", kind)
             put("file", file)
             put("key", key)
             put("deleted", PrefsJson.value(previous))
         }
     }
 
-    private suspend fun restorePrefs(): JsonObject {
-        val restored = prefsStore().restore()
-        return buildJsonObject { put("restored", JsonArray(restored.map { it.toJson() })) }
+    private suspend fun restoreStorage(): JsonObject {
+        val restored = storage().flatMap { (kind, editor) -> editor.restore().map { it.toJson(kind) } }
+        return buildJsonObject { put("restored", JsonArray(restored)) }
     }
 
-    private suspend fun clearPrefs(call: ControlCall): JsonObject {
-        val store = prefsStore()
-        val file = call.prefsFile()
-        val values = existingPrefs(store, file)
+    private suspend fun clearFile(call: ControlCall): JsonObject {
+        val (kind, editor) = call.editor()
+        val file = call.file()
+        val values = existingFile(kind, editor, file)
         requireWritable(file, values)
-        store.clear(file)
+        editor.clear(file)
         return buildJsonObject {
+            put("kind", kind)
             put("file", file)
             put("removed", values.size)
         }
@@ -751,9 +777,15 @@ public class BoggartControl(
             ControlParam("host", "query", "Exact host."),
             ControlParam("path", "query", "Path glob as in rule matchers: * is one segment, ** is any number of segments."),
         )
-        val FILE_PARAM = ControlParam("file", "path", "SharedPreferences file name, as the app passes it to getSharedPreferences.", required = true)
+        val KIND_PARAM = ControlParam("kind", "path", "Storage kind.", required = true, enum = StorageKind.ALL)
+        val FILE_PARAM = ControlParam(
+            "file",
+            "path",
+            "File name: the name passed to getSharedPreferences, or the name a DataStore was registered with.",
+            required = true,
+        )
         val KEY_PARAM = ControlParam("key", "path", "Key in the file.", required = true)
-        const val PREF_BODY = """{"type"?: "string" | "int" | "long" | "float" | "boolean" | "stringSet", "value": <value>}"""
+        val VALUE_BODY = """{"type"?: ${PrefValue.TYPE_NAMES.joinToString(" | ") { "\"$it\"" }}, "value": <value>}"""
         const val RULE_BODY = """A rule as in rules.json: {"name"?, "matcher"?: {"method", "host", "path", "query", "headers"}, """ +
             """"override": {"type": "replace" | "patch" | "jsonPatch" | "fail", ...}, "enabled"?}. The id comes from the path."""
 

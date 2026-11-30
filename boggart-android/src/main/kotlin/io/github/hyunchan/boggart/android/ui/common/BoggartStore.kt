@@ -9,7 +9,7 @@ import io.github.hyunchan.boggart.RequestMatcher
 import io.github.hyunchan.boggart.Rule
 import io.github.hyunchan.boggart.android.BoggartAndroid
 import io.github.hyunchan.boggart.control.PrefValue
-import io.github.hyunchan.boggart.control.PrefsEditor
+import io.github.hyunchan.boggart.control.StorageEditor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -108,7 +108,7 @@ internal interface BoggartStore {
     fun resetSequence(ruleId: String)
 
     /** 앱의 SharedPreferences를 고치고 되돌리는 창구. 원격 제어와 같은 인스턴스다. `preferences = false`거나 설치 전이면 null. */
-    val prefs: PrefsEditor?
+    val prefs: StorageEditor?
 
     /** [prefs]에 쓴다. null이면 지운다. 화면을 떠나도 끝까지 쓴다. */
     suspend fun writePref(file: String, key: String, value: PrefValue?)
@@ -201,7 +201,7 @@ internal object GlobalBoggartStore : BoggartStore {
 
     override fun currentSequenceProgress(): Map<String, Int> = sequenceProgressOf(currentRules(), Boggart.engine::nextStep)
 
-    override val prefs: PrefsEditor? get() = BoggartAndroid.prefsEditor
+    override val prefs: StorageEditor? get() = BoggartAndroid.prefsEditor
 
     override suspend fun writePref(file: String, key: String, value: PrefValue?) = outliving { editor().write(file, key, value) }
 
@@ -211,7 +211,7 @@ internal object GlobalBoggartStore : BoggartStore {
 
     override suspend fun restoreAllPrefs(): Int = outliving { editor().restore().size }
 
-    private fun editor(): PrefsEditor = checkNotNull(prefs) { "SharedPreferences access is turned off" }
+    private fun editor(): StorageEditor = checkNotNull(prefs) { "SharedPreferences access is turned off" }
 
     override fun resetSequence(ruleId: String) {
         Boggart.engine.resetSequence(ruleId)

@@ -3,8 +3,8 @@ package io.github.hyunchan.boggart.android
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
-import io.github.hyunchan.boggart.control.ControlPrefsStore
 import io.github.hyunchan.boggart.control.PrefValue
+import io.github.hyunchan.boggart.control.StorageBackend
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -19,7 +19,7 @@ import java.io.IOException
  *
  * 타입을 Context로 두면 린트가 StaticFieldLeak로 경고하므로 프로세스와 수명이 같은 [Application]을 받는다.
  */
-internal class SharedPreferencesStore(private val app: Application) : ControlPrefsStore {
+internal class SharedPreferencesStore(private val app: Application) : StorageBackend {
     private val dir: File get() = File(app.dataDir, PREFS_DIR)
 
     override suspend fun files(): List<String> = withContext(Dispatchers.IO) {

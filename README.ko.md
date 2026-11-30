@@ -284,20 +284,20 @@ Boggart는 앱이 기기에 저장한 값도 바꿉니다. 재설치나 데이�
 
 | 명령 | 하는 일 |
 |---|---|
-| `GET /prefs` | 모든 파일과 값, 값의 타입. 파일 이름은 앱이 `getSharedPreferences`에 넘기는 이름. `changes`는 Boggart가 바꾼 키와 바꾸기 전 값 |
-| `GET /prefs/{file}` | 파일 하나 |
-| `PUT /prefs/{file}/{key}` | `{"value": false}`로 값 쓰기. 새 키는 `type`이 필요: `string`·`int`·`long`·`float`·`boolean`·`stringSet`(문자열 배열). 이미 있는 키는 타입을 유지 |
-| `DELETE /prefs/{file}/{key}` | 키 지우기. 앱이 한 번도 쓰지 않은 상태가 됨 |
-| `DELETE /prefs/{file}` | 파일의 키 모두 지우기 |
-| `POST /prefs/restore` | Boggart가 바꾼 값을 모두 원래대로 |
+| `GET /storage` | 저장 방식별 모든 파일과 값, 값의 타입. `kind`는 `sharedPreferences`(파일 이름은 앱이 `getSharedPreferences`에 넘기는 이름). `changes`는 Boggart가 바꾼 키와 바꾸기 전 값 |
+| `GET /storage/{kind}/{file}` | 파일 하나 |
+| `PUT /storage/{kind}/{file}/{key}` | `{"value": false}`로 값 쓰기. 새 키는 `type`이 필요: `string`·`int`·`long`·`float`·`boolean`·`stringSet`(문자열 배열). 이미 있는 키는 타입을 유지 |
+| `DELETE /storage/{kind}/{file}/{key}` | 키 지우기. 앱이 한 번도 쓰지 않은 상태가 됨 |
+| `DELETE /storage/{kind}/{file}` | 파일의 키 모두 지우기 |
+| `POST /storage/restore` | Boggart가 바꾼 값을 모두 원래대로 |
 
 ```bash
-curl -X PUT localhost:8765/prefs/settings/launch_count -d '{"value": 0}'
-curl -X PUT localhost:8765/prefs/session/token -d '{"type": "string", "value": "expired"}'
-curl -X DELETE localhost:8765/prefs/settings/last_seen_version
+curl -X PUT localhost:8765/storage/sharedPreferences/settings/launch_count -d '{"value": 0}'
+curl -X PUT localhost:8765/storage/sharedPreferences/session/token -d '{"type": "string", "value": "expired"}'
+curl -X DELETE localhost:8765/storage/sharedPreferences/settings/last_seen_version
 ```
 
-키에 `/`가 있으면 `%2F`로 인코딩합니다. `EncryptedSharedPreferences`로 쓴 파일은 `"encrypted": true`로 표시되고 바꿀 수 없습니다. Boggart는 키마다 처음 바꾸기 전 값을 기억하므로, `POST /prefs/restore`나 `POST /reset`으로 앱을 원래 상태로 되돌릴 수 있습니다. 앱을 다시 시작한 뒤에도 됩니다. 되돌리면 그 사이 앱이 같은 키에 쓴 값도 원래 값으로 덮입니다. 끄려면 `preferences = false`로 둡니다.
+키에 `/`가 있으면 `%2F`로 인코딩합니다. `EncryptedSharedPreferences`로 쓴 파일은 `"encrypted": true`로 표시되고 바꿀 수 없습니다. Boggart는 키마다 처음 바꾸기 전 값을 기억하므로, `POST /storage/restore`나 `POST /reset`으로 앱을 원래 상태로 되돌릴 수 있습니다. 앱을 다시 시작한 뒤에도 됩니다. 되돌리면 그 사이 앱이 같은 키에 쓴 값도 원래 값으로 덮입니다. 끄려면 `preferences = false`로 둡니다.
 
 ## 명령줄로 제어하기
 
@@ -352,7 +352,7 @@ curl -X POST localhost:8765/reset
 claude mcp add --transport http boggart http://localhost:8765/mcp
 ```
 
-Streamable HTTP 서버를 지원하는 다른 클라이언트도 같은 주소를 씁니다. 도구는 `boggart_status`, `boggart_set_mode`, `boggart_reset`, `boggart_list_calls`, `boggart_get_call`, `boggart_wait_for_call`, `boggart_list_rules`, `boggart_put_rule`, `boggart_set_rule_enabled`, `boggart_delete_rule`, `boggart_import_rules`, `boggart_get_prefs`, `boggart_put_pref`, `boggart_delete_pref`입니다. 서버가 세션을 두지 않으므로 forward가 살아 있는 한 앱이 재시작돼도 그대로 동작합니다. 기기를 다시 연결했다면 `adb forward`를 다시 실행합니다.
+Streamable HTTP 서버를 지원하는 다른 클라이언트도 같은 주소를 씁니다. 도구는 `boggart_status`, `boggart_set_mode`, `boggart_reset`, `boggart_list_calls`, `boggart_get_call`, `boggart_wait_for_call`, `boggart_list_rules`, `boggart_put_rule`, `boggart_set_rule_enabled`, `boggart_delete_rule`, `boggart_import_rules`, `boggart_get_storage`, `boggart_put_value`, `boggart_delete_value`입니다. 서버가 세션을 두지 않으므로 forward가 살아 있는 한 앱이 재시작돼도 그대로 동작합니다. 기기를 다시 연결했다면 `adb forward`를 다시 실행합니다.
 
 **curl과 MCP 중 고르기.** 셸 명령을 실행할 수 있는 에이전트(Claude Code 등)나 테스트 스크립트라면 위의 curl 명령만으로 모든 기능을 쓸 수 있습니다. MCP는 셸이 없는 클라이언트에서 쓰거나, 규칙 스키마로 입력을 검증받고 싶을 때 유용합니다. 도구 정의는 규칙 스키마를 포함해 약 21KB이고, 클라이언트에 따라 이 정의가 세션 컨텍스트에 계속 실릴 수 있습니다.
 
@@ -433,8 +433,8 @@ Boggart는 [App Startup](https://developer.android.com/topic/libraries/app-start
 설정 없이 [저장된 값 바꾸기](#저장된-값-바꾸기)를 해 볼 수 있도록, 앱은 SharedPreferences 파일 `settings`에 설정 두 개를 둡니다. **완료 숨기기**(`hide_completed`)는 변경 리스너로 지켜보므로 값을 바꾸면 목록이 바로 바뀝니다. 제목 아래 실행 횟수(`launch_count`)는 앱이 시작할 때 한 번만 읽으므로 바꾼 값은 다시 시작해야 보입니다.
 
 ```bash
-curl -X PUT localhost:8765/prefs/settings/hide_completed -d '{"value": true}'
-curl -X PUT localhost:8765/prefs/settings/launch_count -d '{"value": 99}'   # 다시 시작하면 100
+curl -X PUT localhost:8765/storage/sharedPreferences/settings/hide_completed -d '{"value": true}'
+curl -X PUT localhost:8765/storage/sharedPreferences/settings/launch_count -d '{"value": 99}'   # 다시 시작하면 100
 ```
 
 ## 알려진 제약

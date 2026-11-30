@@ -30,8 +30,8 @@ public data class PrefChange(
  *
  * 원격 제어와 화면이 같은 인스턴스를 써야 기록이 하나로 모인다.
  */
-public class PrefsEditor(
-    private val store: ControlPrefsStore,
+public class StorageEditor(
+    private val store: StorageBackend,
     private val loadJournal: suspend () -> String? = { null },
     private val saveJournal: suspend (String?) -> Unit = {},
 ) {
@@ -169,7 +169,8 @@ public class PrefsEditor(
     }
 }
 
-internal fun PrefChange.toJson(): JsonObject = buildJsonObject {
+internal fun PrefChange.toJson(kind: String): JsonObject = buildJsonObject {
+    put("kind", kind)
     put("file", file)
     put("key", key)
     put("original", original?.let(PrefsJson::value) ?: JsonNull)

@@ -16,8 +16,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-class BoggartControlPrefsTest {
-    private class FakePrefs : ControlPrefsStore {
+class BoggartControlStorageTest {
+    private class FakePrefs : StorageBackend {
         val files = sortedMapOf<String, MutableMap<String, PrefValue>>()
 
         override suspend fun files(): List<String> = files.keys.toList()
@@ -49,11 +49,11 @@ class BoggartControlPrefsTest {
     private val control = BoggartControl(
         BoggartEngine(RuleRepository(listOf(temporary))),
         temporary,
-        prefs = { editor.takeIf { prefsEnabled } },
+        storage = { if (prefsEnabled) mapOf(StorageKind.SHARED_PREFERENCES to editor) else emptyMap() },
     )
 
     /** 앱을 다시 시작한 것처럼 기록 파일에서 새로 읽는 편집기. */
-    private fun newEditor() = PrefsEditor(prefs, loadJournal = { journal }, saveJournal = { journal = it })
+    private fun newEditor() = StorageEditor(prefs, loadJournal = { journal }, saveJournal = { journal = it })
 
     private suspend fun call(method: String, target: String, body: String? = null) = control.handle(ControlRequest(method, target, body))
 
@@ -71,7 +71,9 @@ class BoggartControlPrefsTest {
 
     @Test
     fun `list shows every file with typed values in name order`() = runTest {
-        val files = ok("GET", "/prefs").getValue("files").jsonArray.map { it.jsonObject }
+        val storage = ok("GET", "/storage").getValue("storage").jsonArray.single().jsonObject
+        assertEquals("sharedPreferences", storage.getValue("kind").jsonPrimitive.content)
+        val files = storage.getValue("files").jsonArray.map { it.jsonObject }
         assertEquals(listOf("cache", "settings"), files.map { it.getValue("name").jsonPrimitive.content })
         assertEquals(
             """{"name":"cache","encrypted":false,"values":{"tags":{"type":"stringSet","value":["a","b"]}}}""",
@@ -84,14 +86,14 @@ class BoggartControlPrefsTest {
 
     @Test
     fun `get one file and an unknown one`() = runTest {
-        val file = ok("GET", "/prefs/settings").getValue("file").jsonObject
+        val file = ok("GET", "/storage/sharedPreferences/settings").getValue("file").jsonObject
         assertEquals("settings", file.getValue("name").jsonPrimitive.content)
-        assertEquals("PREFS_NOT_FOUND", failure(404, "GET", "/prefs/nope"))
+        assertEquals("FILE_NOT_FOUND", failure(404, "GET", "/storage/sharedPreferences/nope"))
     }
 
     @Test
     fun `put keeps the type of an existing key`() = runTest {
-        val result = ok("PUT", "/prefs/settings/launches", """{"value":0}""")
+        val result = ok("PUT", "/storage/sharedPreferences/settings/launches", """{"value":0}""")
         assertFalse(result.getValue("created").jsonPrimitive.boolean)
         assertEquals("""{"type":"int","value":3}""", result.getValue("previous").toString())
         assertEquals(PrefValue.IntValue(0), prefs.files.getValue("settings")["launches"])
@@ -99,15 +101,15 @@ class BoggartControlPrefsTest {
 
     @Test
     fun `put creates a key or a file with an explicit type`() = runTest {
-        assertEquals("BAD_REQUEST", failure(400, "PUT", "/prefs/settings/token", """{"value":"x"}"""))
-        val result = ok("PUT", "/prefs/session/token", """{"type":"string","value":"expired"}""")
+        assertEquals("BAD_REQUEST", failure(400, "PUT", "/storage/sharedPreferences/settings/token", """{"value":"x"}"""))
+        val result = ok("PUT", "/storage/sharedPreferences/session/token", """{"type":"string","value":"expired"}""")
         assertTrue(result.getValue("created").jsonPrimitive.boolean)
         assertEquals(JsonNull, result["previous"])
         assertEquals(mapOf<String, PrefValue>("token" to PrefValue.StringValue("expired")), prefs.files.getValue("session"))
 
-        ok("PUT", "/prefs/session/seen", """{"type":"stringSet","value":["x","y"]}""")
-        ok("PUT", "/prefs/session/at", """{"type":"long","value":1700000000000}""")
-        ok("PUT", "/prefs/session/ratio", """{"type":"float","value":2}""")
+        ok("PUT", "/storage/sharedPreferences/session/seen", """{"type":"stringSet","value":["x","y"]}""")
+        ok("PUT", "/storage/sharedPreferences/session/at", """{"type":"long","value":1700000000000}""")
+        ok("PUT", "/storage/sharedPreferences/session/ratio", """{"type":"float","value":2}""")
         val session = prefs.files.getValue("session")
         assertEquals(PrefValue.StringSetValue(setOf("x", "y")), session["seen"])
         assertEquals(PrefValue.LongValue(1_700_000_000_000), session["at"])
@@ -116,7 +118,7 @@ class BoggartControlPrefsTest {
 
     @Test
     fun `put refuses a different type and values that don't fit`() = runTest {
-        assertEquals("TYPE_MISMATCH", failure(409, "PUT", "/prefs/settings/launches", """{"type":"string","value":"3"}"""))
+        assertEquals("TYPE_MISMATCH", failure(409, "PUT", "/storage/sharedPreferences/settings/launches", """{"type":"string","value":"3"}"""))
         listOf(
             "launches" to """{"value":1.5}""",
             "launches" to """{"value":3000000000}""",
@@ -126,27 +128,27 @@ class BoggartControlPrefsTest {
             "name" to """{"value":null}""",
             "name" to """{"value":"x","extra":1}""",
             "new" to """{"type":"double","value":1}""",
-        ).forEach { (key, body) -> assertEquals("BAD_REQUEST", failure(400, "PUT", "/prefs/settings/$key", body), body) }
+        ).forEach { (key, body) -> assertEquals("BAD_REQUEST", failure(400, "PUT", "/storage/sharedPreferences/settings/$key", body), body) }
         assertEquals(PrefValue.IntValue(3), prefs.files.getValue("settings")["launches"])
     }
 
     @Test
     fun `delete a key and clear a file`() = runTest {
-        val deleted = ok("DELETE", "/prefs/settings/dark")
+        val deleted = ok("DELETE", "/storage/sharedPreferences/settings/dark")
         assertEquals("""{"type":"boolean","value":true}""", deleted.getValue("deleted").toString())
         assertFalse("dark" in prefs.files.getValue("settings"))
-        assertEquals("PREF_NOT_FOUND", failure(404, "DELETE", "/prefs/settings/dark"))
+        assertEquals("KEY_NOT_FOUND", failure(404, "DELETE", "/storage/sharedPreferences/settings/dark"))
 
-        assertEquals(2, ok("DELETE", "/prefs/settings").getValue("removed").jsonPrimitive.int)
+        assertEquals(2, ok("DELETE", "/storage/sharedPreferences/settings").getValue("removed").jsonPrimitive.int)
         assertTrue(prefs.files.getValue("settings").isEmpty())
-        assertEquals("PREFS_NOT_FOUND", failure(404, "DELETE", "/prefs/nope"))
+        assertEquals("FILE_NOT_FOUND", failure(404, "DELETE", "/storage/sharedPreferences/nope"))
     }
 
     @Test
     fun `keys with slashes are percent-encoded`() = runTest {
-        ok("PUT", "/prefs/settings/flags%2Fnew_home", """{"type":"boolean","value":true}""")
+        ok("PUT", "/storage/sharedPreferences/settings/flags%2Fnew_home", """{"type":"boolean","value":true}""")
         assertEquals(PrefValue.BooleanValue(true), prefs.files.getValue("settings")["flags/new_home"])
-        assertEquals("BAD_REQUEST", failure(400, "GET", "/prefs/a%2Fb"))
+        assertEquals("BAD_REQUEST", failure(400, "GET", "/storage/sharedPreferences/a%2Fb"))
     }
 
     @Test
@@ -155,37 +157,40 @@ class BoggartControlPrefsTest {
             "__androidx_security_crypto_encrypted_prefs_key_keyset__" to PrefValue.StringValue("keyset"),
             "AX3f" to PrefValue.StringValue("cipher"),
         )
-        val file = ok("GET", "/prefs/secure").getValue("file").jsonObject
+        val file = ok("GET", "/storage/sharedPreferences/secure").getValue("file").jsonObject
         assertTrue(file.getValue("encrypted").jsonPrimitive.boolean)
-        assertEquals("READ_ONLY", failure(409, "PUT", "/prefs/secure/AX3f", """{"value":"x"}"""))
-        assertEquals("READ_ONLY", failure(409, "DELETE", "/prefs/secure/AX3f"))
-        assertEquals("READ_ONLY", failure(409, "DELETE", "/prefs/secure"))
+        assertEquals("READ_ONLY", failure(409, "PUT", "/storage/sharedPreferences/secure/AX3f", """{"value":"x"}"""))
+        assertEquals("READ_ONLY", failure(409, "DELETE", "/storage/sharedPreferences/secure/AX3f"))
+        assertEquals("READ_ONLY", failure(409, "DELETE", "/storage/sharedPreferences/secure"))
     }
 
     @Test
     fun `turned off or not provided`() = runTest {
         prefsEnabled = false
-        assertEquals("PREFS_DISABLED", failure(409, "GET", "/prefs"))
-        assertEquals("PREFS_DISABLED", failure(409, "PUT", "/prefs/settings/dark", """{"value":false}"""))
+        assertEquals("[]", ok("GET", "/storage").getValue("storage").toString())
+        assertEquals("STORAGE_DISABLED", failure(409, "GET", "/storage/sharedPreferences/settings"))
+        assertEquals("STORAGE_DISABLED", failure(409, "GET", "/storage/dataStore/settings"))
+        assertEquals("BAD_REQUEST", failure(400, "GET", "/storage/files/settings"))
+        assertEquals("STORAGE_DISABLED", failure(409, "PUT", "/storage/sharedPreferences/settings/dark", """{"value":false}"""))
     }
 
     @Test
     fun `restore puts back changed, created, deleted and cleared keys`() = runTest {
-        ok("PUT", "/prefs/settings/launches", """{"value":99}""")
-        ok("PUT", "/prefs/settings/launches", """{"value":100}""")
-        ok("PUT", "/prefs/settings/token", """{"type":"string","value":"expired"}""")
-        ok("DELETE", "/prefs/settings/dark")
-        ok("DELETE", "/prefs/cache")
+        ok("PUT", "/storage/sharedPreferences/settings/launches", """{"value":99}""")
+        ok("PUT", "/storage/sharedPreferences/settings/launches", """{"value":100}""")
+        ok("PUT", "/storage/sharedPreferences/settings/token", """{"type":"string","value":"expired"}""")
+        ok("DELETE", "/storage/sharedPreferences/settings/dark")
+        ok("DELETE", "/storage/sharedPreferences/cache")
 
-        val changes = ok("GET", "/prefs").getValue("changes").jsonArray.map { it.jsonObject }
+        val changes = ok("GET", "/storage").getValue("changes").jsonArray.map { it.jsonObject }
         assertEquals(listOf("launches", "token", "dark", "tags"), changes.map { it.getValue("key").jsonPrimitive.content })
         assertEquals(
-            """{"file":"settings","key":"launches","original":{"type":"int","value":3},"current":{"type":"int","value":100}}""",
+            """{"kind":"sharedPreferences","file":"settings","key":"launches","original":{"type":"int","value":3},"current":{"type":"int","value":100}}""",
             changes[0].toString(),
         )
         assertEquals(JsonNull, changes[1]["original"])
 
-        val restored = ok("POST", "/prefs/restore").getValue("restored").jsonArray
+        val restored = ok("POST", "/storage/restore").getValue("restored").jsonArray
         assertEquals(4, restored.size)
         assertEquals(
             mapOf<String, PrefValue>(
@@ -196,27 +201,27 @@ class BoggartControlPrefsTest {
             prefs.files.getValue("settings"),
         )
         assertEquals(mapOf<String, PrefValue>("tags" to PrefValue.StringSetValue(setOf("a", "b"))), prefs.files.getValue("cache"))
-        assertTrue(ok("GET", "/prefs").getValue("changes").jsonArray.isEmpty())
+        assertTrue(ok("GET", "/storage").getValue("changes").jsonArray.isEmpty())
         assertEquals(null, journal)
     }
 
     @Test
     fun `writing the original value back forgets the change`() = runTest {
-        ok("PUT", "/prefs/settings/launches", """{"value":0}""")
-        ok("PUT", "/prefs/settings/launches", """{"value":3}""")
-        ok("PUT", "/prefs/settings/name", """{"value":"Ann"}""")
-        ok("PUT", "/prefs/session/token", """{"type":"string","value":"x"}""")
-        ok("DELETE", "/prefs/session/token")
-        assertTrue(ok("GET", "/prefs").getValue("changes").jsonArray.isEmpty())
+        ok("PUT", "/storage/sharedPreferences/settings/launches", """{"value":0}""")
+        ok("PUT", "/storage/sharedPreferences/settings/launches", """{"value":3}""")
+        ok("PUT", "/storage/sharedPreferences/settings/name", """{"value":"Ann"}""")
+        ok("PUT", "/storage/sharedPreferences/session/token", """{"type":"string","value":"x"}""")
+        ok("DELETE", "/storage/sharedPreferences/session/token")
+        assertTrue(ok("GET", "/storage").getValue("changes").jsonArray.isEmpty())
         assertEquals(null, journal)
     }
 
     @Test
     fun `changes survive an app restart`() = runTest {
-        ok("PUT", "/prefs/settings/launches", """{"value":99}""")
+        ok("PUT", "/storage/sharedPreferences/settings/launches", """{"value":99}""")
         prefs.files.getValue("settings")["launches"] = PrefValue.IntValue(100) // 앱이 다시 시작하며 1을 더했다
         editor = newEditor()
-        val restored = ok("POST", "/prefs/restore").getValue("restored").jsonArray.single().jsonObject
+        val restored = ok("POST", "/storage/restore").getValue("restored").jsonArray.single().jsonObject
         assertEquals("""{"type":"int","value":100}""", restored.getValue("current").toString())
         assertEquals(PrefValue.IntValue(3), prefs.files.getValue("settings")["launches"])
     }
@@ -225,24 +230,24 @@ class BoggartControlPrefsTest {
     fun `an unreadable journal is dropped`() = runTest {
         journal = "{not json"
         editor = newEditor()
-        assertTrue(ok("GET", "/prefs").getValue("changes").jsonArray.isEmpty())
-        ok("PUT", "/prefs/settings/launches", """{"value":0}""")
-        assertEquals(1, ok("GET", "/prefs").getValue("changes").jsonArray.size)
+        assertTrue(ok("GET", "/storage").getValue("changes").jsonArray.isEmpty())
+        ok("PUT", "/storage/sharedPreferences/settings/launches", """{"value":0}""")
+        assertEquals(1, ok("GET", "/storage").getValue("changes").jsonArray.size)
     }
 
     @Test
     fun `reset restores prefs`() = runTest {
-        ok("PUT", "/prefs/settings/dark", """{"value":false}""")
-        assertEquals(1, ok("POST", "/reset").getValue("prefsRestored").jsonPrimitive.int)
+        ok("PUT", "/storage/sharedPreferences/settings/dark", """{"value":false}""")
+        assertEquals(1, ok("POST", "/reset").getValue("storageRestored").jsonPrimitive.int)
         assertEquals(PrefValue.BooleanValue(true), prefs.files.getValue("settings")["dark"])
         prefsEnabled = false
-        assertEquals(JsonNull, ok("POST", "/reset")["prefsRestored"])
+        assertEquals(JsonNull, ok("POST", "/reset")["storageRestored"])
     }
 
     @Test
     fun `restore one key leaves the others changed`() = runTest {
-        ok("PUT", "/prefs/settings/launches", """{"value":0}""")
-        ok("DELETE", "/prefs/settings/dark")
+        ok("PUT", "/storage/sharedPreferences/settings/launches", """{"value":0}""")
+        ok("DELETE", "/storage/sharedPreferences/settings/dark")
         assertEquals(PrefChange("settings", "dark", PrefValue.BooleanValue(true), null), editor.restore("settings", "dark"))
         assertEquals(PrefValue.BooleanValue(true), prefs.files.getValue("settings")["dark"])
         assertEquals(listOf("launches"), editor.changes().map { it.key })
@@ -251,11 +256,11 @@ class BoggartControlPrefsTest {
 
     @Test
     fun `clearing a file keeps a created key recorded as new`() = runTest {
-        ok("PUT", "/prefs/settings/token", """{"type":"string","value":"x"}""")
-        ok("DELETE", "/prefs/settings")
+        ok("PUT", "/storage/sharedPreferences/settings/token", """{"type":"string","value":"x"}""")
+        ok("DELETE", "/storage/sharedPreferences/settings")
         // 원래 있던 세 키만 기록에 남고, Boggart가 만든 token은 지운 지금이 원래 상태다.
         assertEquals(setOf("dark", "launches", "name"), editor.changes().map { it.key }.toSet())
-        ok("POST", "/prefs/restore")
+        ok("POST", "/storage/restore")
         assertEquals(setOf("dark", "launches", "name"), prefs.files.getValue("settings").keys)
     }
 }

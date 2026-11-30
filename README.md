@@ -284,20 +284,20 @@ The same is available over [remote control](#controlling-boggart-from-the-comman
 
 | Command | What it does |
 |---|---|
-| `GET /prefs` | Every file with each value and its type. A file is named as the app passes it to `getSharedPreferences`. `changes` lists the keys Boggart changed, with their values before the change |
-| `GET /prefs/{file}` | One file |
-| `PUT /prefs/{file}/{key}` | `{"value": false}` sets a value. A new key needs a `type`: `string`, `int`, `long`, `float`, `boolean` or `stringSet` (an array of strings). An existing key keeps its type |
-| `DELETE /prefs/{file}/{key}` | Removes a key, as if the app had never written it |
-| `DELETE /prefs/{file}` | Removes every key in a file |
-| `POST /prefs/restore` | Puts back every value Boggart changed |
+| `GET /storage` | Every file with each value and its type, per storage kind. `kind` is `sharedPreferences` (files named as the app passes them to `getSharedPreferences`). `changes` lists the keys Boggart changed, with their values before the change |
+| `GET /storage/{kind}/{file}` | One file |
+| `PUT /storage/{kind}/{file}/{key}` | `{"value": false}` sets a value. A new key needs a `type`: `string`, `int`, `long`, `float`, `boolean` or `stringSet` (an array of strings). An existing key keeps its type |
+| `DELETE /storage/{kind}/{file}/{key}` | Removes a key, as if the app had never written it |
+| `DELETE /storage/{kind}/{file}` | Removes every key in a file |
+| `POST /storage/restore` | Puts back every value Boggart changed |
 
 ```bash
-curl -X PUT localhost:8765/prefs/settings/launch_count -d '{"value": 0}'
-curl -X PUT localhost:8765/prefs/session/token -d '{"type": "string", "value": "expired"}'
-curl -X DELETE localhost:8765/prefs/settings/last_seen_version
+curl -X PUT localhost:8765/storage/sharedPreferences/settings/launch_count -d '{"value": 0}'
+curl -X PUT localhost:8765/storage/sharedPreferences/session/token -d '{"type": "string", "value": "expired"}'
+curl -X DELETE localhost:8765/storage/sharedPreferences/settings/last_seen_version
 ```
 
-Percent-encode a `/` in a key as `%2F`. Files written with `EncryptedSharedPreferences` are listed with `"encrypted": true` and can't be changed. Boggart remembers each key's value from before it first changed it, so `POST /prefs/restore` or `POST /reset` puts the app back as it was, even after the app has restarted. Restoring also overwrites anything the app wrote to those keys in the meantime. To turn this off, set `preferences = false`.
+Percent-encode a `/` in a key as `%2F`. Files written with `EncryptedSharedPreferences` are listed with `"encrypted": true` and can't be changed. Boggart remembers each key's value from before it first changed it, so `POST /storage/restore` or `POST /reset` puts the app back as it was, even after the app has restarted. Restoring also overwrites anything the app wrote to those keys in the meantime. To turn this off, set `preferences = false`.
 
 ## Controlling Boggart from the command line
 
@@ -352,7 +352,7 @@ The same socket also speaks [MCP](https://modelcontextprotocol.io) at `/mcp`, so
 claude mcp add --transport http boggart http://localhost:8765/mcp
 ```
 
-Other clients that support Streamable HTTP servers take the same URL. The tools are `boggart_status`, `boggart_set_mode`, `boggart_reset`, `boggart_list_calls`, `boggart_get_call`, `boggart_wait_for_call`, `boggart_list_rules`, `boggart_put_rule`, `boggart_set_rule_enabled`, `boggart_delete_rule`, `boggart_import_rules`, `boggart_get_prefs`, `boggart_put_pref` and `boggart_delete_pref`. The server keeps no session, so it keeps working after the app restarts as long as the forward is in place. Run `adb forward` again after reconnecting the device.
+Other clients that support Streamable HTTP servers take the same URL. The tools are `boggart_status`, `boggart_set_mode`, `boggart_reset`, `boggart_list_calls`, `boggart_get_call`, `boggart_wait_for_call`, `boggart_list_rules`, `boggart_put_rule`, `boggart_set_rule_enabled`, `boggart_delete_rule`, `boggart_import_rules`, `boggart_get_storage`, `boggart_put_value` and `boggart_delete_value`. The server keeps no session, so it keeps working after the app restarts as long as the forward is in place. Run `adb forward` again after reconnecting the device.
 
 **Choosing between curl and MCP.** Agents that can run shell commands (such as Claude Code) and test scripts can use every feature with the curl commands above. MCP is useful in clients without a shell, or when you want inputs checked against the rule schema. The tool definitions, rule schema included, come to about 21 KB, and depending on the client they may stay in the session's context throughout.
 
@@ -433,8 +433,8 @@ Tap **Boggart** at the top right, open **Rules**, switch a preset on, then pull 
 The app also keeps two settings in the SharedPreferences file `settings`, to try [Changing stored values](#changing-stored-values) with no setup. **Hide done** (`hide_completed`) is watched with a change listener, so the list changes as soon as you set it. The launch count under the title (`launch_count`) is read once when the app starts, so a change shows after a restart.
 
 ```bash
-curl -X PUT localhost:8765/prefs/settings/hide_completed -d '{"value": true}'
-curl -X PUT localhost:8765/prefs/settings/launch_count -d '{"value": 99}'   # restart the app to see 100
+curl -X PUT localhost:8765/storage/sharedPreferences/settings/hide_completed -d '{"value": true}'
+curl -X PUT localhost:8765/storage/sharedPreferences/settings/launch_count -d '{"value": 99}'   # restart the app to see 100
 ```
 
 ## Known limitations

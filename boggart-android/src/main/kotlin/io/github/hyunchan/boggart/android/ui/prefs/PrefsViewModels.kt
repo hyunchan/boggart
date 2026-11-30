@@ -7,7 +7,7 @@ import io.github.hyunchan.boggart.android.ui.common.BoggartStore
 import io.github.hyunchan.boggart.android.ui.common.UiEffect
 import io.github.hyunchan.boggart.android.ui.common.UiMessage
 import io.github.hyunchan.boggart.control.PrefValue
-import io.github.hyunchan.boggart.control.PrefsEditor
+import io.github.hyunchan.boggart.control.StorageEditor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -67,7 +67,7 @@ internal class StorageViewModel(private val store: BoggartStore) : ViewModel() {
             val changedPerFile = changes.groupingBy { it.file }.eachCount()
             val rows = editor.files().sorted().map { name ->
                 val values = editor.read(name)
-                PrefsFileRow(name, values.size, changedPerFile[name] ?: 0, PrefsEditor.isEncrypted(values))
+                PrefsFileRow(name, values.size, changedPerFile[name] ?: 0, StorageEditor.isEncrypted(values))
             }
             mutableState.value = StorageState(loading = false, files = rows, changedCount = changes.size)
         } catch (e: CancellationException) {
@@ -157,7 +157,7 @@ internal class PrefsFileViewModel(private val name: String, private val store: B
         mutableState.value = PrefsFileState(
             name = name,
             loading = false,
-            encrypted = PrefsEditor.isEncrypted(values),
+            encrypted = StorageEditor.isEncrypted(values),
             entries = keys.map { key -> PrefEntry(key, values[key], changed = key in originals, original = originals[key]) },
         )
     }

@@ -181,8 +181,9 @@ public class BoggartMcp(private val control: BoggartControl) {
             each captured call shows which step answered it. A step can be {times, override} to repeat it.
             A chance override applies its override to some calls only (for example 30% timeouts); the rest reach the server.
             Call boggart_reset between tests. Temporary rules disappear on reset or app restart; use target = saved to keep one.
-            boggart_get_prefs, boggart_put_pref and boggart_delete_pref read and change the app's SharedPreferences;
-            boggart_reset puts the changed values back. A value the app reads only at startup takes effect after the app restarts.
+            boggart_get_storage, boggart_put_value and boggart_delete_value read and change what the app saved
+            (kind: sharedPreferences or dataStore); boggart_reset puts the changed values back.
+            A value the app reads only at startup takes effect after the app restarts.
         """.trimIndent()
     }
 }

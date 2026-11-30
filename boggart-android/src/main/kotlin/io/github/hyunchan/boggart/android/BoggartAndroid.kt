@@ -14,7 +14,8 @@ import io.github.hyunchan.boggart.android.overlay.OverlayController
 import io.github.hyunchan.boggart.android.overlay.OverlayPlacement
 import io.github.hyunchan.boggart.control.BoggartControl
 import io.github.hyunchan.boggart.control.BoggartMcp
-import io.github.hyunchan.boggart.control.PrefsEditor
+import io.github.hyunchan.boggart.control.StorageEditor
+import io.github.hyunchan.boggart.control.StorageKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -107,9 +108,9 @@ public object BoggartAndroid {
         public var remoteControl: Boolean = true
 
         /**
-         * false면 원격 제어로 앱의 SharedPreferences를 보거나 고치지 않는다(`/prefs` 명령이 409로 거절).
+         * false면 앱의 SharedPreferences를 보거나 고치지 않는다(화면에 저장소 탭이 없고, `/storage/sharedPreferences` 명령은 409로 거절).
          * 켜져 있으면 재설치나 데이터 지우기 없이 저장된 값을 바꿔 앱 상태를 만들 수 있다.
-         * 바꾸기 전 값은 기록해 두었다가 `POST /prefs/restore`·`POST /reset`으로 되돌린다.
+         * 바꾸기 전 값은 기록해 두었다가 `POST /storage/restore`·`POST /reset`으로 되돌린다.
          * [persistence]가 true면 기록을 파일에 남겨 앱을 다시 시작한 뒤에도 되돌릴 수 있다.
          */
         public var preferences: Boolean = true
@@ -153,7 +154,7 @@ public object BoggartAndroid {
 
     /** 원격 제어가 고치고 되돌리는 SharedPreferences 창구. `preferences = false`이거나 Application이 없으면 null. */
     @Volatile
-    internal var prefsEditor: PrefsEditor? = null
+    internal var prefsEditor: StorageEditor? = null
         private set
 
     /** 프리셋 규칙. 설치 전이거나 `loadAssets = false`면 null. */
@@ -184,7 +185,7 @@ public object BoggartAndroid {
             config = config,
         )
         synchronized(this) {
-            prefsEditor = (app as? Application)?.takeIf { config.preferences }?.let { createPrefsEditor(it, config.persistence) }
+            prefsEditor = (app as? Application)?.takeIf { config.preferences }?.let { createStorageEditor(it, config.persistence) }
             overlayController?.stop()
             overlayController = (app as? Application)?.takeIf { config.overlay }?.let {
                 OverlayController(it, config.overlayWindowMs, config.overlayFilter, overlayPlacement(config)).apply { start() }
@@ -200,12 +201,17 @@ public object BoggartAndroid {
         }
     }
 
+    /** 켜진 저장 방식 → 편집기. 원격 제어가 요청마다 부른다. */
+    internal fun storageEditors(): Map<String, StorageEditor> = buildMap {
+        prefsEditor?.let { put(StorageKind.SHARED_PREFERENCES, it) }
+    }
+
     /** 바꾸기 전 값의 기록은 저장 규칙 옆 파일에 둔다. 저장을 쓰지 않으면 메모리에만 둔다. */
-    private fun createPrefsEditor(app: Application, persistence: Boolean): PrefsEditor {
+    private fun createStorageEditor(app: Application, persistence: Boolean): StorageEditor {
         val store = SharedPreferencesStore(app)
-        if (!persistence) return PrefsEditor(store)
+        if (!persistence) return StorageEditor(store)
         val journal = File(File(app.filesDir, FILES_DIR), PREFS_JOURNAL_FILE)
-        return PrefsEditor(
+        return StorageEditor(
             store,
             loadJournal = { withContext(Dispatchers.IO) { AtomicFile.readText(journal) } },
             saveJournal = { text ->
@@ -280,7 +286,7 @@ public object BoggartAndroid {
             savedRules = { savedRules?.let(::SavedControlStore) },
             presetRules = { presetRules?.let(::PresetControlStore) },
             info = { mapOf("packageName" to packageName, "socket" to "localabstract:$socketName") },
-            prefs = { prefsEditor },
+            storage = { storageEditors() },
         )
         val server = ControlServer(socketName, control, BoggartMcp(control)) { message, error -> Log.w(TAG, message, error) }
         if (!server.start()) return null
