@@ -9,11 +9,12 @@
 
 **English** · [한국어](README.ko.md)
 
-Boggart lets you change your Android app's API responses at runtime, from inside the app. Developers and QA can summon the responses they dread (an empty list, a 500, broken JSON, a timeout) without touching the server or setting up a mock server, see how the app copes, and undo them when you're done.
+Boggart is a runtime debug tool for Android apps. Change API responses and stored values from inside the app, see how it copes, and undo it when you're done.
 
 - **Change one value** in a real response and keep everything else live.
 - **Answer instead of the server** with a status, headers and body you choose.
 - **Make the request fail** with a timeout, a dropped connection or no network.
+- **Change stored values** in SharedPreferences without reinstalling or clearing data, and put them back afterwards.
 
 <table>
   <tr>
@@ -30,7 +31,7 @@ Boggart lets you change your Android app's API responses at runtime, from inside
   </tr>
 </table>
 
-A boggart is a creature from British folklore; in Harry Potter it takes the shape of whatever its viewer fears most. Boggart brings your app's feared responses to life on purpose, and turning them off is called `riddikulus`, after the spell that defeats one.
+A boggart is a creature from British folklore; in Harry Potter it takes the shape of whatever its viewer fears most. Boggart brings your app's feared responses and states to life on purpose, and turning them off is called `riddikulus`, after the spell that defeats one.
 
 ## Contents
 
@@ -41,6 +42,7 @@ A boggart is a creature from British folklore; in Harry Potter it takes the shap
 - [QA recipes](#qa-recipes)
 - [Presets: shipping scenarios with the build](#presets-shipping-scenarios-with-the-build)
 - [Sequences: responses in turn](#sequences-responses-in-turn)
+- [Changing stored values](#changing-stored-values)
 - [Controlling Boggart from the command line](#controlling-boggart-from-the-command-line)
 - [Configuration](#configuration)
 - [Release builds](#release-builds)
@@ -272,9 +274,34 @@ A `chance` override applies its override to some calls only, picked at random, a
 - Calls it lets through are captured as original and still show the rule, so you can tell them from calls no rule matched.
 - A `chance` can also be a step in a sequence.
 
+## Changing stored values
+
+Boggart also changes what your app has saved on the device, so you can put the app into a state (a flag set, a token expired, a counter reset) without reinstalling it or clearing its data. It works with SharedPreferences and needs no setup.
+
+In the app, open the **Storage** tab next to **Network** on Boggart's first screen and pick a file under **SharedPreferences**: tap a key to edit, delete or restore it, flip a boolean with its switch, and add a key or clear the file from ⋮. **Restore all** at the top puts back everything Boggart changed. Boggart edits through the same `SharedPreferences` instance the app uses, so the app's change listeners are called and nothing has to restart. A value the app reads only once at startup takes effect after you restart the app.
+
+The same is available over [remote control](#controlling-boggart-from-the-command-line):
+
+| Command | What it does |
+|---|---|
+| `GET /prefs` | Every file with each value and its type. A file is named as the app passes it to `getSharedPreferences`. `changes` lists the keys Boggart changed, with their values before the change |
+| `GET /prefs/{file}` | One file |
+| `PUT /prefs/{file}/{key}` | `{"value": false}` sets a value. A new key needs a `type`: `string`, `int`, `long`, `float`, `boolean` or `stringSet` (an array of strings). An existing key keeps its type |
+| `DELETE /prefs/{file}/{key}` | Removes a key, as if the app had never written it |
+| `DELETE /prefs/{file}` | Removes every key in a file |
+| `POST /prefs/restore` | Puts back every value Boggart changed |
+
+```bash
+curl -X PUT localhost:8765/prefs/settings/launch_count -d '{"value": 0}'
+curl -X PUT localhost:8765/prefs/session/token -d '{"type": "string", "value": "expired"}'
+curl -X DELETE localhost:8765/prefs/settings/last_seen_version
+```
+
+Percent-encode a `/` in a key as `%2F`. Files written with `EncryptedSharedPreferences` are listed with `"encrypted": true` and can't be changed. Boggart remembers each key's value from before it first changed it, so `POST /prefs/restore` or `POST /reset` puts the app back as it was, even after the app has restarted. Restoring also overwrites anything the app wrote to those keys in the meantime. To turn this off, set `preferences = false`.
+
 ## Controlling Boggart from the command line
 
-Everything the screens do can also be done over adb, without touching the UI. Each command takes and returns JSON, so AI agents and test scripts can drive Boggart directly: check which calls the app made, add or change rules, switch presets on and off, and change the mode.
+Everything the screens do can also be done over adb, without touching the UI. Each command takes and returns JSON, so AI agents and test scripts can drive Boggart directly: check which calls the app made, add or change rules, switch presets on and off, change the mode, and change [stored values](#changing-stored-values).
 
 Boggart opens a local socket when the debug app starts. Forward it to your computer once per device, then use `curl`:
 
@@ -316,27 +343,6 @@ curl -X POST localhost:8765/reset
 ```
 
 Pass `since` to `/calls/wait` so that a call made before the wait starts isn't missed. Failures return a non-2xx status with `{"error": {"code", "message"}}`. To turn remote control off, set `remoteControl = false` (see [Configuration](#configuration)).
-
-### Changing SharedPreferences
-
-Remote control can also read and change the app's SharedPreferences, so you can put the app into a state without reinstalling it or clearing its data. In the app, open the **Storage** tab next to **Network** on Boggart's first screen and pick a file under **SharedPreferences**: tap a key to edit, delete or restore it, flip a boolean with its switch, and add a key or clear the file from ⋮. **Restore all** at the top puts back everything Boggart changed. Boggart edits through the same `SharedPreferences` instance the app uses, so the app's change listeners are called and nothing has to restart. A value the app reads only once at startup takes effect after you restart the app.
-
-| Command | What it does |
-|---|---|
-| `GET /prefs` | Every file with each value and its type. A file is named as the app passes it to `getSharedPreferences`. `changes` lists the keys Boggart changed, with their values before the change |
-| `GET /prefs/{file}` | One file |
-| `PUT /prefs/{file}/{key}` | `{"value": false}` sets a value. A new key needs a `type`: `string`, `int`, `long`, `float`, `boolean` or `stringSet` (an array of strings). An existing key keeps its type |
-| `DELETE /prefs/{file}/{key}` | Removes a key, as if the app had never written it |
-| `DELETE /prefs/{file}` | Removes every key in a file |
-| `POST /prefs/restore` | Puts back every value Boggart changed |
-
-```bash
-curl -X PUT localhost:8765/prefs/settings/launch_count -d '{"value": 0}'
-curl -X PUT localhost:8765/prefs/session/token -d '{"type": "string", "value": "expired"}'
-curl -X DELETE localhost:8765/prefs/settings/last_seen_version
-```
-
-Percent-encode a `/` in a key as `%2F`. Files written with `EncryptedSharedPreferences` are listed with `"encrypted": true` and can't be changed. Boggart remembers each key's value from before it first changed it, so `POST /prefs/restore` or `POST /reset` puts the app back as it was, even after the app has restarted. Restoring also overwrites anything the app wrote to those keys in the meantime. To turn this off, set `preferences = false`.
 
 ### Using it from an AI agent (MCP)
 
@@ -424,7 +430,7 @@ The `sample` module is a small to-do app that calls the public test API [JSONPla
 
 Tap **Boggart** at the top right, open **Rules**, switch a preset on, then pull to refresh or open a to-do.
 
-The app also keeps two settings in the SharedPreferences file `settings`, to try [Changing SharedPreferences](#changing-sharedpreferences) with no setup. **Hide done** (`hide_completed`) is watched with a change listener, so the list changes as soon as you set it. The launch count under the title (`launch_count`) is read once when the app starts, so a change shows after a restart.
+The app also keeps two settings in the SharedPreferences file `settings`, to try [Changing stored values](#changing-stored-values) with no setup. **Hide done** (`hide_completed`) is watched with a change listener, so the list changes as soon as you set it. The launch count under the title (`launch_count`) is read once when the app starts, so a change shows after a restart.
 
 ```bash
 curl -X PUT localhost:8765/prefs/settings/hide_completed -d '{"value": true}'

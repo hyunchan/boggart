@@ -9,11 +9,12 @@
 
 [English](README.md) · **한국어**
 
-Boggart는 안드로이드 앱의 API 응답을 앱 안에서 실행 중에 바꾸는 라이브러리입니다. 개발자와 QA가 서버나 목 서버를 건드리지 않고 두려운 응답(빈 목록, 500, 깨진 JSON, 타임아웃)을 불러내 앱이 어떻게 버티는지 보고, 끝나면 되돌릴 수 있습니다.
+Boggart는 안드로이드 앱의 런타임 디버그 도구입니다. 앱 안에서 API 응답과 저장된 값을 바꿔 앱이 어떻게 버티는지 보고, 끝나면 되돌립니다.
 
 - **실제 응답의 값 하나만 바꾸고** 나머지는 그대로 받습니다.
 - **서버 대신 응답합니다.** 상태 코드·헤더·바디를 정해 돌려줍니다.
 - **요청을 실패시킵니다.** 타임아웃, 연결 끊김, 네트워크 없음.
+- **저장된 값을 바꿉니다.** 재설치나 데이터 지우기 없이 SharedPreferences를 고치고, 끝나면 되돌립니다.
 
 <table>
   <tr>
@@ -30,7 +31,7 @@ Boggart는 안드로이드 앱의 API 응답을 앱 안에서 실행 중에 바�
   </tr>
 </table>
 
-보가트(Boggart)는 영국 민담에 나오는 존재로, Harry Potter에서는 보는 사람이 가장 두려워하는 모습으로 변신합니다. 앱이 두려워하는 응답을 일부러 불러내는 도구라서 이 이름을 붙였고, 규칙을 지우는 동작은 보가트를 물리치는 주문 이름을 따 `riddikulus`라고 부릅니다.
+보가트(Boggart)는 영국 민담에 나오는 존재로, Harry Potter에서는 보는 사람이 가장 두려워하는 모습으로 변신합니다. 앱이 두려워하는 응답과 상태를 일부러 불러내는 도구라서 이 이름을 붙였고, 규칙을 지우는 동작은 보가트를 물리치는 주문 이름을 따 `riddikulus`라고 부릅니다.
 
 ## 목차
 
@@ -41,6 +42,7 @@ Boggart는 안드로이드 앱의 API 응답을 앱 안에서 실행 중에 바�
 - [QA 시나리오 모음](#qa-시나리오-모음)
 - [프리셋: 빌드에 시나리오 싣기](#프리셋-빌드에-시나리오-싣기)
 - [순차 응답: 차례로 다른 응답 보내기](#순차-응답-차례로-다른-응답-보내기)
+- [저장된 값 바꾸기](#저장된-값-바꾸기)
 - [명령줄로 제어하기](#명령줄로-제어하기)
 - [설정](#설정)
 - [release 빌드](#release-빌드)
@@ -272,9 +274,34 @@ src/debug/assets/boggart/bodies/user-404.json
 - 걸리지 않고 실제 서버로 간 호출은 원본으로 기록되지만 규칙 이름이 함께 남아, 규칙이 없는 호출과 구분됩니다.
 - `chance`는 순차 응답의 단계로도 쓸 수 있습니다.
 
+## 저장된 값 바꾸기
+
+Boggart는 앱이 기기에 저장한 값도 바꿉니다. 재설치나 데이터 지우기 없이 앱을 원하는 상태(플래그 켜짐, 토큰 만료, 카운터 초기화 등)로 만들 때 씁니다. SharedPreferences를 지원하고, 따로 설정할 것은 없습니다.
+
+앱 안에서는 Boggart 첫 화면의 **네트워크** 옆 **저장소** 탭에서 **SharedPreferences** 아래 파일을 엽니다. 키를 눌러 값을 고치거나 지우거나 원래대로 되돌리고, boolean은 스위치로 바로 바꿉니다. 키 추가와 파일 비우기는 ⋮에 있습니다. 맨 위의 **모두 되돌리기**는 Boggart가 바꾼 값을 모두 원래대로 돌립니다. Boggart는 앱이 쓰는 것과 같은 `SharedPreferences` 인스턴스로 고치므로 앱의 변경 리스너가 불리고, 다시 시작할 필요가 없습니다. 앱이 시작할 때 한 번만 읽는 값은 앱을 다시 시작해야 반영됩니다.
+
+[원격 제어](#명령줄로-제어하기)로도 같은 일을 할 수 있습니다.
+
+| 명령 | 하는 일 |
+|---|---|
+| `GET /prefs` | 모든 파일과 값, 값의 타입. 파일 이름은 앱이 `getSharedPreferences`에 넘기는 이름. `changes`는 Boggart가 바꾼 키와 바꾸기 전 값 |
+| `GET /prefs/{file}` | 파일 하나 |
+| `PUT /prefs/{file}/{key}` | `{"value": false}`로 값 쓰기. 새 키는 `type`이 필요: `string`·`int`·`long`·`float`·`boolean`·`stringSet`(문자열 배열). 이미 있는 키는 타입을 유지 |
+| `DELETE /prefs/{file}/{key}` | 키 지우기. 앱이 한 번도 쓰지 않은 상태가 됨 |
+| `DELETE /prefs/{file}` | 파일의 키 모두 지우기 |
+| `POST /prefs/restore` | Boggart가 바꾼 값을 모두 원래대로 |
+
+```bash
+curl -X PUT localhost:8765/prefs/settings/launch_count -d '{"value": 0}'
+curl -X PUT localhost:8765/prefs/session/token -d '{"type": "string", "value": "expired"}'
+curl -X DELETE localhost:8765/prefs/settings/last_seen_version
+```
+
+키에 `/`가 있으면 `%2F`로 인코딩합니다. `EncryptedSharedPreferences`로 쓴 파일은 `"encrypted": true`로 표시되고 바꿀 수 없습니다. Boggart는 키마다 처음 바꾸기 전 값을 기억하므로, `POST /prefs/restore`나 `POST /reset`으로 앱을 원래 상태로 되돌릴 수 있습니다. 앱을 다시 시작한 뒤에도 됩니다. 되돌리면 그 사이 앱이 같은 키에 쓴 값도 원래 값으로 덮입니다. 끄려면 `preferences = false`로 둡니다.
+
 ## 명령줄로 제어하기
 
-화면에서 하는 일은 UI 없이 adb로도 할 수 있습니다. 명령은 모두 JSON을 주고받으므로 AI 에이전트나 테스트 스크립트가 Boggart를 직접 다룰 수 있습니다. 앱이 보낸 호출을 확인하고, 규칙을 추가·수정하고, 프리셋을 켜고 끄고, 모드를 바꿀 수 있습니다.
+화면에서 하는 일은 UI 없이 adb로도 할 수 있습니다. 명령은 모두 JSON을 주고받으므로 AI 에이전트나 테스트 스크립트가 Boggart를 직접 다룰 수 있습니다. 앱이 보낸 호출을 확인하고, 규칙을 추가·수정하고, 프리셋을 켜고 끄고, 모드를 바꾸고, [저장된 값](#저장된-값-바꾸기)을 바꿀 수 있습니다.
 
 debug 앱이 시작되면 Boggart가 로컬 소켓을 엽니다. 기기마다 한 번 컴퓨터로 포워딩한 뒤 `curl`로 부릅니다.
 
@@ -316,27 +343,6 @@ curl -X POST localhost:8765/reset
 ```
 
 `/calls/wait`에는 `since`를 넘겨야 기다리기 전에 이미 나간 호출을 놓치지 않습니다. 실패하면 2xx가 아닌 상태와 `{"error": {"code", "message"}}`를 돌려줍니다. 원격 제어를 끄려면 `remoteControl = false`로 둡니다([설정](#설정) 참고).
-
-### SharedPreferences 바꾸기
-
-원격 제어로 앱의 SharedPreferences도 읽고 바꿀 수 있습니다. 재설치나 데이터 지우기 없이 앱을 원하는 상태로 만들 때 씁니다. 앱 안에서는 Boggart 첫 화면의 **네트워크** 옆 **저장소** 탭에서 **SharedPreferences** 아래 파일을 엽니다. 키를 눌러 값을 고치거나 지우거나 원래대로 되돌리고, boolean은 스위치로 바로 바꿉니다. 키 추가와 파일 비우기는 ⋮에 있습니다. 맨 위의 **모두 되돌리기**는 Boggart가 바꾼 값을 모두 원래대로 돌립니다. Boggart는 앱이 쓰는 것과 같은 `SharedPreferences` 인스턴스로 고치므로 앱의 변경 리스너가 불리고, 다시 시작할 필요가 없습니다. 앱이 시작할 때 한 번만 읽는 값은 앱을 다시 시작해야 반영됩니다.
-
-| 명령 | 하는 일 |
-|---|---|
-| `GET /prefs` | 모든 파일과 값, 값의 타입. 파일 이름은 앱이 `getSharedPreferences`에 넘기는 이름. `changes`는 Boggart가 바꾼 키와 바꾸기 전 값 |
-| `GET /prefs/{file}` | 파일 하나 |
-| `PUT /prefs/{file}/{key}` | `{"value": false}`로 값 쓰기. 새 키는 `type`이 필요: `string`·`int`·`long`·`float`·`boolean`·`stringSet`(문자열 배열). 이미 있는 키는 타입을 유지 |
-| `DELETE /prefs/{file}/{key}` | 키 지우기. 앱이 한 번도 쓰지 않은 상태가 됨 |
-| `DELETE /prefs/{file}` | 파일의 키 모두 지우기 |
-| `POST /prefs/restore` | Boggart가 바꾼 값을 모두 원래대로 |
-
-```bash
-curl -X PUT localhost:8765/prefs/settings/launch_count -d '{"value": 0}'
-curl -X PUT localhost:8765/prefs/session/token -d '{"type": "string", "value": "expired"}'
-curl -X DELETE localhost:8765/prefs/settings/last_seen_version
-```
-
-키에 `/`가 있으면 `%2F`로 인코딩합니다. `EncryptedSharedPreferences`로 쓴 파일은 `"encrypted": true`로 표시되고 바꿀 수 없습니다. Boggart는 키마다 처음 바꾸기 전 값을 기억하므로, `POST /prefs/restore`나 `POST /reset`으로 앱을 원래 상태로 되돌릴 수 있습니다. 앱을 다시 시작한 뒤에도 됩니다. 되돌리면 그 사이 앱이 같은 키에 쓴 값도 원래 값으로 덮입니다. 끄려면 `preferences = false`로 둡니다.
 
 ### AI 에이전트에서 쓰기 (MCP)
 
@@ -424,7 +430,7 @@ Boggart는 [App Startup](https://developer.android.com/topic/libraries/app-start
 
 오른쪽 위 **Boggart** → **규칙**에서 프리셋을 하나 켜고, 목록을 당겨 새로고침하거나 할 일을 열어 보세요.
 
-설정 없이 [SharedPreferences 바꾸기](#sharedpreferences-바꾸기)를 해 볼 수 있도록, 앱은 SharedPreferences 파일 `settings`에 설정 두 개를 둡니다. **완료 숨기기**(`hide_completed`)는 변경 리스너로 지켜보므로 값을 바꾸면 목록이 바로 바뀝니다. 제목 아래 실행 횟수(`launch_count`)는 앱이 시작할 때 한 번만 읽으므로 바꾼 값은 다시 시작해야 보입니다.
+설정 없이 [저장된 값 바꾸기](#저장된-값-바꾸기)를 해 볼 수 있도록, 앱은 SharedPreferences 파일 `settings`에 설정 두 개를 둡니다. **완료 숨기기**(`hide_completed`)는 변경 리스너로 지켜보므로 값을 바꾸면 목록이 바로 바뀝니다. 제목 아래 실행 횟수(`launch_count`)는 앱이 시작할 때 한 번만 읽으므로 바꾼 값은 다시 시작해야 보입니다.
 
 ```bash
 curl -X PUT localhost:8765/prefs/settings/hide_completed -d '{"value": true}'

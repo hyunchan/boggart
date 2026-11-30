@@ -20,10 +20,10 @@ allprojects {
 }
 
 private val moduleDescriptions = mapOf(
-    "boggart-core" to "Boggart core: rule model, request matching, response rewriting engine and exchange log. Pure JVM.",
+    "boggart-core" to "Boggart core: rule model, request matching, response rewriting engine, exchange log, remote control and stored-value editing. Pure JVM.",
     "boggart-okhttp" to "Boggart for OkHttp and Retrofit: an application interceptor.",
     "boggart-ktor" to "Boggart for Ktor: an HttpClientEngine wrapper.",
-    "boggart-android" to "Boggart for Android: asset presets, saved rules, rule editor screens and the floating bubble.",
+    "boggart-android" to "Boggart for Android: asset presets, saved rules, rule and SharedPreferences screens, remote control and the floating bubble.",
     "boggart-noop" to "No-op Boggart for release builds (releaseImplementation).",
 )
 
