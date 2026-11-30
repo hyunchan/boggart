@@ -7,7 +7,8 @@ import io.github.hyunchan.boggart.Mode
 /**
  * 릴리스 빌드용 no-op. boggart-android와 같은 FQCN·시그니처를 제공해 호스트 코드를 고치지 않고 컴파일되게 한다.
  *
- * core 타입(`Rule`, `PresetRuleSource`, `SavedRuleSource`)을 쓰는 `promote`·`presetRules`·`savedRules`는 제공하지 않는다.
+ * core 타입(`Rule`, `PresetRuleSource`, `SavedRuleSource`)을 쓰는 `promote`·`presetRules`·`savedRules`와
+ * Boggart 모듈끼리만 쓰는 `registerStorage`(`@InternalBoggartApi`)는 제공하지 않는다.
  */
 public object BoggartAndroid {
     public const val DEFAULT_ASSETS_DIR: String = "boggart"

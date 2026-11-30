@@ -24,6 +24,7 @@ private val moduleDescriptions = mapOf(
     "boggart-okhttp" to "Boggart for OkHttp and Retrofit: an application interceptor.",
     "boggart-ktor" to "Boggart for Ktor: an HttpClientEngine wrapper.",
     "boggart-android" to "Boggart for Android: asset presets, saved rules, rule and SharedPreferences screens, remote control and the floating bubble.",
+    "boggart-datastore" to "Boggart for DataStore: register a Preferences DataStore with withBoggart() to view, change and restore it.",
     "boggart-noop" to "No-op Boggart for release builds (releaseImplementation).",
 )
 

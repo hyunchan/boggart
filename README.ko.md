@@ -70,6 +70,7 @@ dependencies {
     debugImplementation("io.github.hyunchan.boggart:boggart-android:0.5.0")
     debugImplementation("io.github.hyunchan.boggart:boggart-okhttp:0.5.0") // OkHttp·Retrofit을 쓰면
     debugImplementation("io.github.hyunchan.boggart:boggart-ktor:0.5.0")   // Ktor를 쓰면
+    debugImplementation("io.github.hyunchan.boggart:boggart-datastore:0.5.0") // Preferences DataStore를 쓰면
     releaseImplementation("io.github.hyunchan.boggart:boggart-noop:0.5.0")
 }
 ```
@@ -276,17 +277,27 @@ src/debug/assets/boggart/bodies/user-404.json
 
 ## 저장된 값 바꾸기
 
-Boggart는 앱이 기기에 저장한 값도 바꿉니다. 재설치나 데이터 지우기 없이 앱을 원하는 상태(플래그 켜짐, 토큰 만료, 카운터 초기화 등)로 만들 때 씁니다. SharedPreferences를 지원하고, 따로 설정할 것은 없습니다.
+Boggart는 앱이 기기에 저장한 값도 바꿉니다. 재설치나 데이터 지우기 없이 앱을 원하는 상태(플래그 켜짐, 토큰 만료, 카운터 초기화 등)로 만들 때 씁니다.
 
-앱 안에서는 Boggart 첫 화면의 **네트워크** 옆 **저장소** 탭에서 **SharedPreferences** 아래 파일을 엽니다. 키를 눌러 값을 고치거나 지우거나 원래대로 되돌리고, boolean은 스위치로 바로 바꿉니다. 키 추가와 파일 비우기는 ⋮에 있습니다. 맨 위의 **모두 되돌리기**는 Boggart가 바꾼 값을 모두 원래대로 돌립니다. Boggart는 앱이 쓰는 것과 같은 `SharedPreferences` 인스턴스로 고치므로 앱의 변경 리스너가 불리고, 다시 시작할 필요가 없습니다. 앱이 시작할 때 한 번만 읽는 값은 앱을 다시 시작해야 반영됩니다.
+- **SharedPreferences**는 따로 설정할 것이 없습니다.
+- **Preferences DataStore**는 만드는 자리에서 한 번 등록해야 합니다. Boggart가 앱의 인스턴스를 스스로 찾을 수 없기 때문입니다. `boggart-datastore`를 추가하고([의존성](#1-의존성-추가)) 감싸면 됩니다. `boggart-noop`에도 같은 함수가 있어 release 빌드는 그대로 컴파일됩니다.
+
+```kotlin
+val Context.settings by preferencesDataStore("settings").withBoggart()     // "settings"로 보임
+val store = PreferenceDataStoreFactory.create { … }.withBoggart("session")  // 이름을 직접 줄 수도 있음
+```
+
+`withBoggart()`는 같은 인스턴스를 그대로 돌려주고 앱의 읽기·쓰기에는 끼어들지 않습니다. Proto DataStore와 멀티 프로세스 DataStore는 지원하지 않습니다.
+
+앱 안에서는 Boggart 첫 화면의 **네트워크** 옆 **저장소** 탭에서 **SharedPreferences**나 **DataStore** 아래 파일을 엽니다. 키를 눌러 값을 고치거나 지우거나 원래대로 되돌리고, boolean은 스위치로 바로 바꿉니다. 키 추가와 파일 비우기는 ⋮에 있습니다. 맨 위의 **모두 되돌리기**는 Boggart가 바꾼 값을 모두 원래대로 돌립니다. Boggart는 앱이 쓰는 것과 같은 인스턴스로 고치므로 SharedPreferences 리스너가 불리고 DataStore 흐름은 새 값을 내보내며, 다시 시작할 필요가 없습니다. 앱이 시작할 때 한 번만 읽는 값은 앱을 다시 시작해야 반영됩니다.
 
 [원격 제어](#명령줄로-제어하기)로도 같은 일을 할 수 있습니다.
 
 | 명령 | 하는 일 |
 |---|---|
-| `GET /storage` | 저장 방식별 모든 파일과 값, 값의 타입. `kind`는 `sharedPreferences`(파일 이름은 앱이 `getSharedPreferences`에 넘기는 이름). `changes`는 Boggart가 바꾼 키와 바꾸기 전 값 |
+| `GET /storage` | 저장 방식별 모든 파일과 값, 값의 타입. `kind`는 `sharedPreferences`(파일 이름은 앱이 `getSharedPreferences`에 넘기는 이름) 또는 `dataStore`(등록한 이름). `changes`는 Boggart가 바꾼 키와 바꾸기 전 값 |
 | `GET /storage/{kind}/{file}` | 파일 하나 |
-| `PUT /storage/{kind}/{file}/{key}` | `{"value": false}`로 값 쓰기. 새 키는 `type`이 필요: `string`·`int`·`long`·`float`·`boolean`·`stringSet`(문자열 배열). 이미 있는 키는 타입을 유지 |
+| `PUT /storage/{kind}/{file}/{key}` | `{"value": false}`로 값 쓰기. 새 키는 `type`이 필요: `string`·`int`·`long`·`float`·`double`(DataStore만)·`boolean`·`stringSet`(문자열 배열). 이미 있는 키는 타입을 유지. DataStore의 `byteArray`는 base64로 보이고 고칠 수 없으며 지우기와 되돌리기만 됨 |
 | `DELETE /storage/{kind}/{file}/{key}` | 키 지우기. 앱이 한 번도 쓰지 않은 상태가 됨 |
 | `DELETE /storage/{kind}/{file}` | 파일의 키 모두 지우기 |
 | `POST /storage/restore` | Boggart가 바꾼 값을 모두 원래대로 |
@@ -375,7 +386,7 @@ class App : Application() {
             loadAssets = true        // 프리셋 불러오기
             persistence = true       // 저장 규칙과 프리셋 켜짐 상태를 재시작 후에도 유지
             remoteControl = true     // adb로 명령 받기(위 참고)
-            preferences = true       // 원격 제어로 SharedPreferences 읽고 바꾸고 되돌리기
+            preferences = true       // SharedPreferences와 등록한 DataStore를 읽고 바꾸고 되돌리기
         }
     }
 }

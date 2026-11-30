@@ -14,6 +14,7 @@ import io.github.hyunchan.boggart.android.overlay.OverlayController
 import io.github.hyunchan.boggart.android.overlay.OverlayPlacement
 import io.github.hyunchan.boggart.control.BoggartControl
 import io.github.hyunchan.boggart.control.BoggartMcp
+import io.github.hyunchan.boggart.control.StorageBackend
 import io.github.hyunchan.boggart.control.StorageEditor
 import io.github.hyunchan.boggart.control.StorageKind
 import kotlinx.coroutines.CancellationException
@@ -29,6 +30,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.InputStream
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 안드로이드 설치 진입점. 프리셋 규칙·저장 규칙·에셋 바디 해석을 [Boggart]에 등록한다.
@@ -53,6 +55,7 @@ public object BoggartAndroid {
     internal const val PRESET_OVERRIDES_FILE = "preset-overrides.json"
     internal const val SAVED_RULES_FILE = "saved-rules.json"
     internal const val PREFS_JOURNAL_FILE = "prefs-originals.json"
+    internal const val DATA_STORE_JOURNAL_FILE = "datastore-originals.json"
     private const val TAG = "Boggart"
     private const val MAX_OVERLAY_EXTRA_HORIZONTAL_DP = 64
     private const val MAX_OVERLAY_EXTRA_VERTICAL_DP = 96
@@ -108,7 +111,7 @@ public object BoggartAndroid {
         public var remoteControl: Boolean = true
 
         /**
-         * false면 앱의 SharedPreferences를 보거나 고치지 않는다(화면에 저장소 탭이 없고, `/storage/sharedPreferences` 명령은 409로 거절).
+         * false면 앱의 SharedPreferences와 등록한 DataStore를 보거나 고치지 않는다(화면에 저장소 탭이 없고, `/storage/sharedPreferences` 명령은 409로 거절).
          * 켜져 있으면 재설치나 데이터 지우기 없이 저장된 값을 바꿔 앱 상태를 만들 수 있다.
          * 바꾸기 전 값은 기록해 두었다가 `POST /storage/restore`·`POST /reset`으로 되돌린다.
          * [persistence]가 true면 기록을 파일에 남겨 앱을 다시 시작한 뒤에도 되돌릴 수 있다.
@@ -157,6 +160,28 @@ public object BoggartAndroid {
     internal var prefsEditor: StorageEditor? = null
         private set
 
+    /** 다른 Boggart 모듈이 등록한 저장소(DataStore 등). 설치와 무관하게 앱 수명 동안 유지한다. */
+    private val extraBackends = ConcurrentHashMap<String, StorageBackend>()
+
+    /** [extraBackends]의 편집기. 설치마다 새로 만들어 그 설치의 설정(persistence)을 따른다. */
+    private val extraEditors = ConcurrentHashMap<String, StorageEditor>()
+
+    @Volatile
+    private var storageEnabled = true
+
+    @Volatile
+    private var storagePersistence = true
+
+    /**
+     * 저장 방식 [kind]의 저장소를 더한다. `boggart-datastore`의 `withBoggart()`가 부른다.
+     * 같은 [kind]를 다시 넘기면 바꾼다.
+     */
+    @InternalBoggartApi
+    public fun registerStorage(kind: String, backend: StorageBackend) {
+        extraBackends[kind] = backend
+        extraEditors.remove(kind)
+    }
+
     /** 프리셋 규칙. 설치 전이거나 `loadAssets = false`면 null. */
     public val presetRules: PresetRuleSource? get() = installation?.presetRules
 
@@ -185,7 +210,12 @@ public object BoggartAndroid {
             config = config,
         )
         synchronized(this) {
-            prefsEditor = (app as? Application)?.takeIf { config.preferences }?.let { createStorageEditor(it, config.persistence) }
+            prefsEditor = (app as? Application)?.takeIf { config.preferences }?.let {
+                createEditor(it, SharedPreferencesStore(it), PREFS_JOURNAL_FILE, config.persistence)
+            }
+            storageEnabled = config.preferences
+            storagePersistence = config.persistence
+            extraEditors.clear()
             overlayController?.stop()
             overlayController = (app as? Application)?.takeIf { config.overlay }?.let {
                 OverlayController(it, config.overlayWindowMs, config.overlayFilter, overlayPlacement(config)).apply { start() }
@@ -204,13 +234,20 @@ public object BoggartAndroid {
     /** 켜진 저장 방식 → 편집기. 원격 제어가 요청마다 부른다. */
     internal fun storageEditors(): Map<String, StorageEditor> = buildMap {
         prefsEditor?.let { put(StorageKind.SHARED_PREFERENCES, it) }
+        val app = installedApp
+        if (storageEnabled && app != null) {
+            extraBackends.forEach { (kind, backend) ->
+                put(kind, extraEditors.getOrPut(kind) { createEditor(app, backend, journalFile(kind), storagePersistence) })
+            }
+        }
     }
 
-    /** 바꾸기 전 값의 기록은 저장 규칙 옆 파일에 둔다. 저장을 쓰지 않으면 메모리에만 둔다. */
-    private fun createStorageEditor(app: Application, persistence: Boolean): StorageEditor {
-        val store = SharedPreferencesStore(app)
+    private fun journalFile(kind: String) = if (kind == StorageKind.DATA_STORE) DATA_STORE_JOURNAL_FILE else "$kind-originals.json"
+
+    /** 바꾸기 전 값의 기록은 저장 규칙 옆 파일에 저장 방식마다 따로 둔다. 저장을 쓰지 않으면 메모리에만 둔다. */
+    private fun createEditor(app: Application, store: StorageBackend, journalName: String, persistence: Boolean): StorageEditor {
         if (!persistence) return StorageEditor(store)
-        val journal = File(File(app.filesDir, FILES_DIR), PREFS_JOURNAL_FILE)
+        val journal = File(File(app.filesDir, FILES_DIR), journalName)
         return StorageEditor(
             store,
             loadJournal = { withContext(Dispatchers.IO) { AtomicFile.readText(journal) } },

@@ -70,6 +70,7 @@ dependencies {
     debugImplementation("io.github.hyunchan.boggart:boggart-android:0.5.0")
     debugImplementation("io.github.hyunchan.boggart:boggart-okhttp:0.5.0") // if you use OkHttp or Retrofit
     debugImplementation("io.github.hyunchan.boggart:boggart-ktor:0.5.0")   // if you use Ktor
+    debugImplementation("io.github.hyunchan.boggart:boggart-datastore:0.5.0") // if you use Preferences DataStore
     releaseImplementation("io.github.hyunchan.boggart:boggart-noop:0.5.0")
 }
 ```
@@ -276,17 +277,27 @@ A `chance` override applies its override to some calls only, picked at random, a
 
 ## Changing stored values
 
-Boggart also changes what your app has saved on the device, so you can put the app into a state (a flag set, a token expired, a counter reset) without reinstalling it or clearing its data. It works with SharedPreferences and needs no setup.
+Boggart also changes what your app has saved on the device, so you can put the app into a state (a flag set, a token expired, a counter reset) without reinstalling it or clearing its data.
 
-In the app, open the **Storage** tab next to **Network** on Boggart's first screen and pick a file under **SharedPreferences**: tap a key to edit, delete or restore it, flip a boolean with its switch, and add a key or clear the file from ⋮. **Restore all** at the top puts back everything Boggart changed. Boggart edits through the same `SharedPreferences` instance the app uses, so the app's change listeners are called and nothing has to restart. A value the app reads only once at startup takes effect after you restart the app.
+- **SharedPreferences** work with no setup.
+- **Preferences DataStore** needs one call where you create it, because Boggart can't find your instance on its own. Add `boggart-datastore` ([dependencies](#1-add-the-dependencies)) and wrap the store; `boggart-noop` has the same function, so release builds compile unchanged.
+
+```kotlin
+val Context.settings by preferencesDataStore("settings").withBoggart()     // shown as "settings"
+val store = PreferenceDataStoreFactory.create { … }.withBoggart("session")  // or give the name yourself
+```
+
+`withBoggart()` hands back the same instance and doesn't sit in your app's reads or writes. Proto DataStore and multi-process DataStore aren't supported.
+
+In the app, open the **Storage** tab next to **Network** on Boggart's first screen and pick a file under **SharedPreferences** or **DataStore**: tap a key to edit, delete or restore it, flip a boolean with its switch, and add a key or clear the file from ⋮. **Restore all** at the top puts back everything Boggart changed. Boggart edits through the same instance the app uses, so SharedPreferences listeners are called, DataStore flows emit the new value, and nothing has to restart. A value the app reads only once at startup takes effect after you restart the app.
 
 The same is available over [remote control](#controlling-boggart-from-the-command-line):
 
 | Command | What it does |
 |---|---|
-| `GET /storage` | Every file with each value and its type, per storage kind. `kind` is `sharedPreferences` (files named as the app passes them to `getSharedPreferences`). `changes` lists the keys Boggart changed, with their values before the change |
+| `GET /storage` | Every file with each value and its type, per storage kind. `kind` is `sharedPreferences` (files named as the app passes them to `getSharedPreferences`) or `dataStore` (the name it was registered with). `changes` lists the keys Boggart changed, with their values before the change |
 | `GET /storage/{kind}/{file}` | One file |
-| `PUT /storage/{kind}/{file}/{key}` | `{"value": false}` sets a value. A new key needs a `type`: `string`, `int`, `long`, `float`, `boolean` or `stringSet` (an array of strings). An existing key keeps its type |
+| `PUT /storage/{kind}/{file}/{key}` | `{"value": false}` sets a value. A new key needs a `type`: `string`, `int`, `long`, `float`, `double` (DataStore only), `boolean` or `stringSet` (an array of strings). An existing key keeps its type. A DataStore `byteArray` is shown as base64 and can't be changed, only deleted and restored |
 | `DELETE /storage/{kind}/{file}/{key}` | Removes a key, as if the app had never written it |
 | `DELETE /storage/{kind}/{file}` | Removes every key in a file |
 | `POST /storage/restore` | Puts back every value Boggart changed |
@@ -375,7 +386,7 @@ class App : Application() {
             loadAssets = true        // load presets
             persistence = true       // keep saved rules and preset switches across restarts
             remoteControl = true     // accept commands over adb (see above)
-            preferences = true       // let remote control read, change and restore SharedPreferences
+            preferences = true       // let Boggart read, change and restore SharedPreferences and registered DataStores
         }
     }
 }

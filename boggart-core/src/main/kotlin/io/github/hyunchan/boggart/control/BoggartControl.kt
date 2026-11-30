@@ -653,13 +653,16 @@ public class BoggartControl(
         val key = call.pathParams.getValue("key")
         val body = call.jsonBody()
         requireOnlyKeys(body, "type", "value")
-        val values = editor.read(file)
+        // DataStore는 앱이 등록한 인스턴스에만 쓸 수 있어 새 파일을 만들지 않는다.
+        val values = if (kind == StorageKind.SHARED_PREFERENCES) editor.read(file) else existingFile(kind, editor, file)
         requireWritable(file, values)
         val previous = values[key]
+        val writable = StorageKind.writableTypes(kind)
         val type = when (val given = body["type"]) {
-            null -> previous?.typeName ?: throw badRequest("'$key' doesn't exist in '$file' yet, so give a 'type': ${PrefValue.TYPE_NAMES.joinToString()}.")
+            null -> previous?.typeName ?: throw badRequest("'$key' doesn't exist in '$file' yet, so give a 'type': ${writable.joinToString()}.")
             else -> (given as? JsonPrimitive)?.takeIf { it.isString }?.content ?: throw badRequest("'type' must be a string.")
         }
+        if (type in PrefValue.TYPE_NAMES && type !in writable) throw badRequest("$kind can't store $type. Use one of ${writable.joinToString()}.")
         if (previous != null && previous.typeName != type) {
             throw ControlException(
                 409,

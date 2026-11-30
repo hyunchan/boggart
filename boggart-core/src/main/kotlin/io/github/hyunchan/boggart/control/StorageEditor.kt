@@ -74,14 +74,17 @@ public class StorageEditor(
         if (journal.entries.removeAll { (id, original) -> id.first == file && original == null }) persist(journal)
     }
 
-    /** 바꾼 키를 기록 순서대로. */
+    /** 바꾼 키를 기록 순서대로. 지금 열 수 없는 파일(아직 등록되지 않은 DataStore)의 기록은 빼고, 지우지 않고 남긴다. */
     public suspend fun changes(): List<PrefChange> = mutex.withLock {
         val journal = journal()
-        val values = journal.keys.map { it.first }.distinct().associateWith { store.read(it) }
-        journal.map { (id, original) -> PrefChange(id.first, id.second, original, values.getValue(id.first)[id.second]) }
+        val values = journal.keys.map { it.first }.distinct().mapNotNull { file -> readOrNull(file)?.let { file to it } }.toMap()
+        journal.mapNotNull { (id, original) -> values[id.first]?.let { PrefChange(id.first, id.second, original, it[id.second]) } }
     }
 
-    /** 바꾼 키를 모두 원래 값으로 되돌리고 기록을 비운다. 되돌린 키를 돌려준다(current는 되돌리기 전 값). */
+    /**
+     * 바꾼 키를 모두 원래 값으로 되돌리고 그 기록을 지운다. 되돌린 키를 돌려준다(current는 되돌리기 전 값).
+     * 지금 열 수 없는 파일의 기록은 남겨 두었다가 그 파일이 열리면(DataStore가 등록되면) 되돌린다.
+     */
     public suspend fun restore(): List<PrefChange> = mutex.withLock {
         val journal = journal()
         val restored = ArrayList<PrefChange>()
@@ -89,7 +92,7 @@ public class StorageEditor(
         try {
             while (iterator.hasNext()) {
                 val (id, original) = iterator.next()
-                val current = store.read(id.first)[id.second]
+                val current = (readOrNull(id.first) ?: continue)[id.second]
                 if (current != original) store.write(id.first, id.second, original)
                 restored += PrefChange(id.first, id.second, original, current)
                 iterator.remove()
@@ -112,6 +115,13 @@ public class StorageEditor(
         journal.remove(id)
         persist(journal)
         PrefChange(file, key, original, current)
+    }
+
+    /** [StorageBackend] 약속대로 지금 열 수 없는 파일이면 null. */
+    private suspend fun readOrNull(file: String): Map<String, PrefValue>? = try {
+        store.read(file)
+    } catch (_: IllegalArgumentException) {
+        null
     }
 
     private suspend fun journal(): LinkedHashMap<Pair<String, String>, PrefValue?> =
@@ -147,7 +157,7 @@ public class StorageEditor(
             for (entry in root.getValue("originals").jsonArray) {
                 val item = entry.jsonObject
                 val original = (item.getValue("original") as? JsonObject)?.let {
-                    PrefsJson.parse(it.getValue("type").jsonPrimitive.content, it.getValue("value"))
+                    PrefsJson.parse(it.getValue("type").jsonPrimitive.content, it.getValue("value"), allowBytes = true)
                 }
                 journal[item.getValue("file").jsonPrimitive.content to item.getValue("key").jsonPrimitive.content] = original
             }

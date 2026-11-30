@@ -33,8 +33,10 @@ internal object PrefInputs {
         is PrefValue.IntValue -> value.value.toString()
         is PrefValue.LongValue -> value.value.toString()
         is PrefValue.FloatValue -> value.value.toString()
+        is PrefValue.DoubleValue -> value.value.toString()
         is PrefValue.BooleanValue -> value.value.toString()
         is PrefValue.StringSetValue -> value.value.sorted().joinToString("\n")
+        is PrefValue.BytesValue -> ""
     }
 
     /** [like]와 같은 타입으로 [text]를 읽는다. 맞지 않으면 [PrefInputError]. boolean은 텍스트로 편집하지 않는다. */
@@ -44,7 +46,11 @@ internal object PrefInputs {
         is PrefValue.LongValue -> text.trim().toLongOrNull()?.let { Result.Ok(PrefValue.LongValue(it)) } ?: Result.Invalid(PrefInputError.NotLong)
         is PrefValue.FloatValue -> text.trim().toFloatOrNull()?.takeIf { it.isFinite() }?.let { Result.Ok(PrefValue.FloatValue(it)) }
             ?: Result.Invalid(PrefInputError.NotFloat)
+        is PrefValue.DoubleValue -> text.trim().toDoubleOrNull()?.takeIf { it.isFinite() }?.let { Result.Ok(PrefValue.DoubleValue(it)) }
+            ?: Result.Invalid(PrefInputError.NotFloat)
         is PrefValue.BooleanValue -> Result.Ok(PrefValue.BooleanValue(text.trim().toBooleanStrict()))
+        // 바이트 배열은 고치지 않는다. 화면은 편집기를 열지 않는다.
+        is PrefValue.BytesValue -> Result.Ok(like)
         // 빈 줄은 항목으로 보지 않는다. 앞뒤 공백은 값의 일부일 수 있어 남긴다.
         is PrefValue.StringSetValue -> Result.Ok(PrefValue.StringSetValue(text.lines().filter { it.isNotEmpty() }.toSet()))
     }
@@ -56,6 +62,7 @@ internal object PrefInputs {
     fun preview(value: PrefValue): String = when (value) {
         is PrefValue.StringValue -> "\"${value.value}\""
         is PrefValue.StringSetValue -> value.value.sorted().joinToString(", ", prefix = "[", postfix = "]")
+        is PrefValue.BytesValue -> "${value.value.size} B"
         else -> text(value)
     }
 

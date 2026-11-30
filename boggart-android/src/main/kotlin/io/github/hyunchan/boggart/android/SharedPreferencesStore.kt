@@ -43,6 +43,8 @@ internal class SharedPreferencesStore(private val app: Application) : StorageBac
                 is PrefValue.FloatValue -> putFloat(key, value.value)
                 is PrefValue.BooleanValue -> putBoolean(key, value.value)
                 is PrefValue.StringSetValue -> putStringSet(key, value.value)
+                // 원격 제어가 저장 방식별 타입을 먼저 거르므로 여기까지 오지 않는다.
+                is PrefValue.DoubleValue, is PrefValue.BytesValue -> throw IllegalArgumentException("SharedPreferences can't store ${value.typeName}")
             }
         }
     }

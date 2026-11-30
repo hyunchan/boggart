@@ -43,13 +43,27 @@ class BoggartControlStorageTest {
         files["cache"] = mutableMapOf("tags" to PrefValue.StringSetValue(setOf("b", "a")))
     }
     private var prefsEnabled = true
+    private var dataStoreRegistered = false
+    private val dataStore = FakePrefs().apply {
+        files["settings"] = mutableMapOf(
+            "ratio" to PrefValue.DoubleValue(0.5),
+            "avatar" to PrefValue.BytesValue(byteArrayOf(1, 2, 3)),
+        )
+    }
+    private var dataStoreJournal: String? = null
+    private val dataStoreEditor = StorageEditor(dataStore, loadJournal = { dataStoreJournal }, saveJournal = { dataStoreJournal = it })
     private var journal: String? = null
     private var editor = newEditor()
     private val temporary = TemporaryRuleSource()
     private val control = BoggartControl(
         BoggartEngine(RuleRepository(listOf(temporary))),
         temporary,
-        storage = { if (prefsEnabled) mapOf(StorageKind.SHARED_PREFERENCES to editor) else emptyMap() },
+        storage = {
+            buildMap {
+                if (prefsEnabled) put(StorageKind.SHARED_PREFERENCES, editor)
+                if (dataStoreRegistered) put(StorageKind.DATA_STORE, dataStoreEditor)
+            }
+        },
     )
 
     /** 앱을 다시 시작한 것처럼 기록 파일에서 새로 읽는 편집기. */
@@ -262,5 +276,79 @@ class BoggartControlStorageTest {
         assertEquals(setOf("dark", "launches", "name"), editor.changes().map { it.key }.toSet())
         ok("POST", "/storage/restore")
         assertEquals(setOf("dark", "launches", "name"), prefs.files.getValue("settings").keys)
+    }
+
+    @Test
+    fun `each storage kind is listed and addressed separately`() = runTest {
+        dataStoreRegistered = true
+        val kinds = ok("GET", "/storage").getValue("storage").jsonArray.map { it.jsonObject.getValue("kind").jsonPrimitive.content }
+        assertEquals(listOf("sharedPreferences", "dataStore"), kinds)
+        // 같은 파일 이름이어도 저장 방식이 다르면 다른 파일이다.
+        val file = ok("GET", "/storage/dataStore/settings").getValue("file").jsonObject.getValue("values").jsonObject
+        assertEquals("""{"type":"byteArray","value":"AQID"}""", file.getValue("avatar").toString())
+
+        ok("PUT", "/storage/dataStore/settings/ratio", """{"value":1.25}""")
+        assertEquals(PrefValue.DoubleValue(1.25), dataStore.files.getValue("settings")["ratio"])
+        assertEquals(PrefValue.IntValue(3), prefs.files.getValue("settings")["launches"])
+
+        val changes = ok("GET", "/storage").getValue("changes").jsonArray.single().jsonObject
+        assertEquals("dataStore", changes.getValue("kind").jsonPrimitive.content)
+        assertEquals(1, ok("POST", "/reset").getValue("storageRestored").jsonPrimitive.int)
+        assertEquals(PrefValue.DoubleValue(0.5), dataStore.files.getValue("settings")["ratio"])
+    }
+
+    @Test
+    fun `datastore files must be registered and bytes are read-only`() = runTest {
+        dataStoreRegistered = true
+        assertEquals("FILE_NOT_FOUND", failure(404, "PUT", "/storage/dataStore/other/k", """{"type":"string","value":"x"}"""))
+        assertEquals("BAD_REQUEST", failure(400, "PUT", "/storage/dataStore/settings/avatar", """{"value":"AAAA"}"""))
+        assertEquals("BAD_REQUEST", failure(400, "PUT", "/storage/sharedPreferences/settings/ratio", """{"type":"double","value":1.5}"""))
+        ok("PUT", "/storage/dataStore/settings/precise", """{"type":"double","value":0.1}""")
+
+        // 지운 바이트 배열은 기록에서 되살아난다(앱을 다시 시작해도).
+        ok("DELETE", "/storage/dataStore/settings/avatar")
+        val restarted = StorageEditor(dataStore, loadJournal = { dataStoreJournal }, saveJournal = { dataStoreJournal = it })
+        restarted.restore()
+        assertEquals(PrefValue.BytesValue(byteArrayOf(1, 2, 3)), dataStore.files.getValue("settings")["avatar"])
+        assertEquals(null, dataStore.files.getValue("settings")["precise"])
+    }
+
+    /** DataStore처럼 등록된 파일만 다루고, 없는 파일은 IllegalArgumentException으로 거절하는 저장소. */
+    private class RegisteredOnly(val files: MutableMap<String, MutableMap<String, PrefValue>>) : StorageBackend {
+        override suspend fun files(): List<String> = files.keys.sorted()
+
+        override suspend fun read(file: String): Map<String, PrefValue> = registered(file).toMap()
+
+        override suspend fun write(file: String, key: String, value: PrefValue?) {
+            if (value == null) registered(file).remove(key) else registered(file)[key] = value
+        }
+
+        override suspend fun clear(file: String) = registered(file).clear()
+
+        private fun registered(file: String) = files[file] ?: throw IllegalArgumentException("No DataStore is registered as '$file'")
+    }
+
+    @Test
+    fun `changes in a datastore that isn't registered yet wait until it is`() = runTest {
+        val a = mutableMapOf<String, PrefValue>("x" to PrefValue.IntValue(1))
+        val b = mutableMapOf<String, PrefValue>("y" to PrefValue.IntValue(2))
+        var journal: String? = null
+        val before = StorageEditor(RegisteredOnly(mutableMapOf("a" to a, "b" to b)), { journal }, { journal = it })
+        before.write("a", "x", PrefValue.IntValue(10))
+        before.write("b", "y", PrefValue.IntValue(20))
+
+        // 앱을 다시 시작했고, 아직 "a"만 처음 읽혀 등록됐다(위임 프로퍼티는 처음 읽을 때 등록한다).
+        val registry = mutableMapOf<String, MutableMap<String, PrefValue>>("a" to a)
+        val after = StorageEditor(RegisteredOnly(registry), { journal }, { journal = it })
+        assertEquals(listOf("a"), after.changes().map { it.file })
+        assertEquals(listOf("a"), after.restore().map { it.file })
+        assertEquals(PrefValue.IntValue(1), a["x"])
+        assertEquals(PrefValue.IntValue(20), b["y"])
+
+        // "b"가 등록되면 남겨 둔 기록으로 되돌릴 수 있다.
+        registry["b"] = b
+        assertEquals(listOf("b"), after.restore().map { it.file })
+        assertEquals(PrefValue.IntValue(2), b["y"])
+        assertEquals(null, journal)
     }
 }

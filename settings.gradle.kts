@@ -21,6 +21,7 @@ include(
     ":boggart-okhttp",
     ":boggart-ktor",
     ":boggart-android",
+    ":boggart-datastore",
     ":boggart-noop",
     ":sample",
 )
