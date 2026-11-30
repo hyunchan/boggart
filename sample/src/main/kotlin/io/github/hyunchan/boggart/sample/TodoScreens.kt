@@ -61,6 +61,7 @@ fun TodoListScreen(onOpen: (Int) -> Unit, modifier: Modifier = Modifier) {
     var refreshing by remember { mutableStateOf(false) }
     val hideCompleted by remember { SamplePrefs.hideCompleted(context) }.collectAsState(initial = false)
     val launchCount = remember { SamplePrefs.launchCount(context) }
+    val showIds by remember { UserPrefs.showIds(context) }.collectAsState(initial = true)
     LaunchedEffect(attempt) {
         if (!refreshing) state = LoadState.Loading
         state = load { Network.todos() }
@@ -104,7 +105,7 @@ fun TodoListScreen(onOpen: (Int) -> Unit, modifier: Modifier = Modifier) {
                     val shown = if (hideCompleted) current.value.filterNot { it.completed } else current.value
                     LazyColumn(modifier = Modifier.fillMaxSize()) {
                         items(shown, key = { it.id }) { todo ->
-                            TodoRow(todo, onClick = { onOpen(todo.id) })
+                            TodoRow(todo, showId = showIds, onClick = { onOpen(todo.id) })
                             HorizontalDivider()
                         }
                     }
@@ -116,7 +117,7 @@ fun TodoListScreen(onOpen: (Int) -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun TodoRow(todo: Todo, onClick: () -> Unit) {
+private fun TodoRow(todo: Todo, showId: Boolean, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -127,7 +128,7 @@ private fun TodoRow(todo: Todo, onClick: () -> Unit) {
             Text(if (todo.completed) "✓" else "○", color = MaterialTheme.colorScheme.primary)
         }
         Text(todo.title, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Text("#${todo.id}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (showId) Text("#${todo.id}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

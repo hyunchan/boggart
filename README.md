@@ -448,6 +448,12 @@ curl -X PUT localhost:8765/storage/sharedPreferences/settings/hide_completed -d 
 curl -X PUT localhost:8765/storage/sharedPreferences/settings/launch_count -d '{"value": 99}'   # restart the app to see 100
 ```
 
+It also registers a Preferences DataStore with `withBoggart()`, shown as **userPrefs** under **DataStore**. Its `show_ids` value decides whether the list shows each to-do's `#number`, and the app watches it through the DataStore's `data` flow:
+
+```bash
+curl -X PUT localhost:8765/storage/dataStore/userPrefs/show_ids -d '{"type": "boolean", "value": false}'
+```
+
 ## Known limitations
 
 - **Header matching differs by client.** With OkHttp, Boggart sees only the headers your app sets itself, not ones OkHttp adds later such as `Content-Type` or `User-Agent`. With Ktor it also sees headers added by plugins. Use header conditions for auth and custom headers.

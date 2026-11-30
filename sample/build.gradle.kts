@@ -42,6 +42,7 @@ dependencies {
     debugImplementation(project(":boggart-android"))
     debugImplementation(project(":boggart-okhttp"))
     debugImplementation(project(":boggart-ktor"))
+    debugImplementation(project(":boggart-datastore"))
     releaseImplementation(project(":boggart-noop"))
 
     implementation(libs.okhttp)
@@ -50,6 +51,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)
+    implementation(libs.androidx.datastore.preferences)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

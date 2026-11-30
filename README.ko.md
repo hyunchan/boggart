@@ -448,6 +448,12 @@ curl -X PUT localhost:8765/storage/sharedPreferences/settings/hide_completed -d 
 curl -X PUT localhost:8765/storage/sharedPreferences/settings/launch_count -d '{"value": 99}'   # 다시 시작하면 100
 ```
 
+`withBoggart()`로 등록한 Preferences DataStore도 하나 있어 **DataStore** 아래 **userPrefs**로 보입니다. 그 안의 `show_ids` 값이 목록에 할 일 `#번호`를 보일지 정하고, 앱은 DataStore의 `data` 흐름으로 지켜봅니다.
+
+```bash
+curl -X PUT localhost:8765/storage/dataStore/userPrefs/show_ids -d '{"type": "boolean", "value": false}'
+```
+
 ## 알려진 제약
 
 - **헤더 매칭이 클라이언트마다 다릅니다.** OkHttp에서는 앱이 직접 넣은 헤더만 보이고, OkHttp가 나중에 붙이는 `Content-Type`·`User-Agent` 등은 보이지 않습니다. Ktor에서는 플러그인이 붙인 헤더까지 보입니다. 헤더 조건은 인증·커스텀 헤더에 쓰기를 권장합니다.
