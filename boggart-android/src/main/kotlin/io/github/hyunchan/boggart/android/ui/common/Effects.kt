@@ -41,4 +41,5 @@ internal fun CollectEffects(
     }
 }
 
-internal fun UiMessage.format(resources: Resources): String = resources.getString(res, *args.toTypedArray())
+internal fun UiMessage.format(resources: Resources): String =
+    plural?.let { resources.getQuantityString(res, it, *args.toTypedArray()) } ?: resources.getString(res, *args.toTypedArray())

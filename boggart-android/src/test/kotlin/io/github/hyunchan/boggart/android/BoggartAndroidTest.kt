@@ -62,6 +62,22 @@ class BoggartAndroidTest {
     }
 
     @Test
+    fun `storage presets are read from the assets each time and only with loadAssets`() = runTest {
+        val json = """{"version":1,"presets":[{"id":"fresh","values":{"sharedPreferences":{"settings":null}}}]}"""
+        install(mapOf("qa/storage.json" to json)) { assetsDir = "qa" }
+        assertEquals(listOf("fresh"), BoggartAndroid.storagePresets().map { it.id })
+
+        install()
+        assertEquals(emptyList(), BoggartAndroid.storagePresets())
+
+        install(mapOf("boggart/storage.json" to json)) { loadAssets = false }
+        assertEquals(emptyList(), BoggartAndroid.storagePresets())
+
+        install(mapOf("boggart/storage.json" to "{}"))
+        assertFailsWith<IllegalArgumentException> { BoggartAndroid.storagePresets() }
+    }
+
+    @Test
     fun `install registers sources and resolver`() = runTest {
         install(
             mapOf(

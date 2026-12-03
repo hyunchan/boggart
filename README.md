@@ -298,12 +298,13 @@ The same is available over [remote control](#controlling-boggart-from-the-comman
 
 | Command | What it does |
 |---|---|
-| `GET /storage` | Every file with each value and its type, per storage kind. `kind` is `sharedPreferences` (files named as the app passes them to `getSharedPreferences`) or `dataStore` (the name it was registered with). `changes` lists the keys Boggart changed, with their values before the change |
+| `GET /storage` | Every file with each value and its type, per storage kind. `kind` is `sharedPreferences` (files named as the app passes them to `getSharedPreferences`) or `dataStore` (the name it was registered with). `changes` lists the keys Boggart changed, with their values before the change. `presets` lists the [storage presets](#storage-presets) |
 | `GET /storage/{kind}/{file}` | One file |
 | `PUT /storage/{kind}/{file}/{key}` | `{"value": false}` sets a value. A new key needs a `type`: `string`, `int`, `long`, `float`, `double` (DataStore only), `boolean` or `stringSet` (an array of strings). An existing key keeps its type. A DataStore `byteArray` is shown as base64 and can't be changed, only deleted and restored |
 | `DELETE /storage/{kind}/{file}/{key}` | Removes a key, as if the app had never written it |
 | `DELETE /storage/{kind}/{file}` | Removes every key in a file |
 | `POST /storage/restore` | Puts back every value Boggart changed |
+| `POST /storage/presets/{id}` | Applies a [storage preset](#storage-presets). `applied` lists each key it changed, with its value before. If any value can't be written, nothing is (409 with the reasons) |
 | `POST /app/restart` | Restarts the app so values read at startup take effect. The app must be on screen (409 `APP_NOT_VISIBLE` otherwise, since Android doesn't let a background app reopen itself). Poll `GET /status` until it answers again |
 
 ```bash
@@ -313,6 +314,47 @@ curl -X DELETE localhost:8765/storage/sharedPreferences/settings/last_seen_versi
 ```
 
 Percent-encode a `/` in a key as `%2F`. Files written with `EncryptedSharedPreferences` are listed with `"encrypted": true` and can't be changed. Boggart remembers each key's value from before it first changed it, so `POST /storage/restore` or `POST /reset` puts the app back as it was, even after the app has restarted. Restoring also overwrites anything the app wrote to those keys in the meantime. To turn this off, set `preferences = false`.
+
+### Storage presets
+
+To put the app into a prepared state in one go (a first launch, a logged-out user, a user who has seen every tip), list the values in `storage.json` next to `rules.json` in your debug assets:
+
+```
+src/debug/assets/boggart/storage.json
+```
+
+```json
+{
+  "version": 1,
+  "presets": [
+    {
+      "id": "logged-out",
+      "name": "Logged out, first launch",
+      "description": "Clears the session and resets the launch counter",
+      "values": {
+        "sharedPreferences": {
+          "settings": {
+            "launch_count": { "type": "int", "value": 0 },
+            "last_seen_version": null
+          },
+          "session": null
+        },
+        "dataStore": {
+          "userPrefs": { "show_ids": { "type": "boolean", "value": true } }
+        }
+      }
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | Unique within the file. Used by `POST /storage/presets/{id}` |
+| `name`, `description` | Shown in the app. `name` defaults to the `id` |
+| `values` | Storage kind → file → key → `{"type", "value"}`, the same shape `GET /storage` shows, so you can copy values from it. `type` is required. A key set to `null` is deleted; a file set to `null` is cleared |
+
+The presets appear at the top of the **Storage** tab. Tap one to see what it changes, then **Apply**, or **Apply and restart** for values the app reads at startup. A preset isn't switched on like a rule preset: it writes the values once, and the app can change them afterwards. **Restore all** puts back what it changed. Boggart checks every value before writing any (a DataStore must be registered and opened by the app, and an existing key keeps its type), so a preset is applied completely or not at all. Boggart reads the file each time, so an edited file shows up after you reinstall the app. If it can't read the file, the tab says why.
 
 ## Controlling Boggart from the command line
 
@@ -368,7 +410,7 @@ The same socket also speaks [MCP](https://modelcontextprotocol.io) at `/mcp`, so
 claude mcp add --transport http boggart http://localhost:8765/mcp
 ```
 
-Other clients that support Streamable HTTP servers take the same URL. The tools are `boggart_status`, `boggart_set_mode`, `boggart_set_delay`, `boggart_reset`, `boggart_restart_app`, `boggart_list_calls`, `boggart_get_call`, `boggart_wait_for_call`, `boggart_list_rules`, `boggart_put_rule`, `boggart_set_rule_enabled`, `boggart_delete_rule`, `boggart_import_rules`, `boggart_get_storage`, `boggart_put_value` and `boggart_delete_value`. The server keeps no session, so it keeps working after the app restarts as long as the forward is in place. Run `adb forward` again after reconnecting the device.
+Other clients that support Streamable HTTP servers take the same URL. The tools are `boggart_status`, `boggart_set_mode`, `boggart_set_delay`, `boggart_reset`, `boggart_restart_app`, `boggart_list_calls`, `boggart_get_call`, `boggart_wait_for_call`, `boggart_list_rules`, `boggart_put_rule`, `boggart_set_rule_enabled`, `boggart_delete_rule`, `boggart_import_rules`, `boggart_get_storage`, `boggart_put_value`, `boggart_delete_value` and `boggart_apply_storage_preset`. The server keeps no session, so it keeps working after the app restarts as long as the forward is in place. Run `adb forward` again after reconnecting the device.
 
 **Choosing between curl and MCP.** Agents that can run shell commands (such as Claude Code) and test scripts can use every feature with the curl commands above. MCP is useful in clients without a shell, or when you want inputs checked against the rule schema. The tool definitions, rule schema included, come to about 21 KB, and depending on the client they may stay in the session's context throughout.
 
@@ -388,8 +430,8 @@ class App : Application() {
             overlayAnchor = OverlayAnchor.TopEnd  // corner the bubble starts in
             overlayExtraHorizontalDp = 0          // move it further in from that corner, 0..64
             overlayExtraVerticalDp = 0            // 0..96
-            assetsDir = "boggart"    // assets/<assetsDir>/rules.json
-            loadAssets = true        // load presets
+            assetsDir = "boggart"    // assets/<assetsDir>/rules.json and storage.json
+            loadAssets = true        // load rule and storage presets
             persistence = true       // keep saved rules and preset switches across restarts
             remoteControl = true     // accept commands over adb (see above)
             preferences = true       // let Boggart read, change and restore SharedPreferences and registered DataStores
@@ -459,6 +501,8 @@ It also registers a Preferences DataStore with `withBoggart()`, shown as **userP
 ```bash
 curl -X PUT localhost:8765/storage/dataStore/userPrefs/show_ids -d '{"type": "boolean", "value": false}'
 ```
+
+The **Storage** tab also has two [storage presets](#storage-presets) that set all three values: **First launch** and **Returning user**.
 
 ## Known limitations
 

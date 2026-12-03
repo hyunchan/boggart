@@ -9,6 +9,8 @@ import io.github.hyunchan.boggart.android.ui.common.UiMessage
 import io.github.hyunchan.boggart.control.PrefValue
 import io.github.hyunchan.boggart.control.StorageEditor
 import io.github.hyunchan.boggart.control.StorageKind
+import io.github.hyunchan.boggart.control.StoragePreset
+import io.github.hyunchan.boggart.control.StoragePresetException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -25,11 +27,19 @@ internal data class PrefsFileRow(val name: String, val keyCount: Int, val change
 /** 저장소 탭의 섹션 하나. [kind]는 저장 방식([StorageKind])이다. */
 internal data class StorageSection(val kind: String, val files: List<PrefsFileRow>)
 
-/** [sections]는 켜진 저장 방식만, SharedPreferences · DataStore 순서다. */
+/**
+ * [sections]는 켜진 저장 방식만, SharedPreferences · DataStore 순서다.
+ * [presets]는 빌드에 넣은 저장소 프리셋이고, 파일 형식이 틀리면 [presetsError]에 이유가 있다.
+ * [confirming]은 적용을 확인 중인 프리셋, [presetProblems]는 그 프리셋을 적용하지 못한 이유다.
+ */
 internal data class StorageState(
     val loading: Boolean = true,
     val sections: List<StorageSection> = emptyList(),
     val changedCount: Int = 0,
+    val presets: List<StoragePreset> = emptyList(),
+    val presetsError: String? = null,
+    val confirming: StoragePreset? = null,
+    val presetProblems: List<String> = emptyList(),
 )
 
 internal sealed interface StorageIntent {
@@ -41,6 +51,14 @@ internal sealed interface StorageIntent {
 
     /** 앱을 다시 시작해 시작할 때만 읽는 값을 반영한다. */
     data object RestartApp : StorageIntent
+
+    /** 프리셋을 골라 바꿀 값을 확인한다. */
+    data class OpenPreset(val preset: StoragePreset) : StorageIntent
+
+    data object DismissPreset : StorageIntent
+
+    /** 확인 중인 프리셋을 적용한다. [restart]면 적용한 뒤 앱을 다시 시작한다(시작할 때만 읽는 값이 흔하다). */
+    data class ApplyPreset(val restart: Boolean) : StorageIntent
 }
 
 /** 저장소 탭. 저장 방식별 파일 목록이다. 값은 흐름이 아니라 파일이라, 화면이 보일 때와 편집 뒤에 다시 읽는다. */
@@ -55,6 +73,9 @@ internal class StorageViewModel(private val store: BoggartStore) : ViewModel() {
         when (intent) {
             StorageIntent.Refresh -> viewModelScope.launch { load() }
             StorageIntent.RestartApp -> store.restartApp()
+            is StorageIntent.OpenPreset -> mutableState.update { it.copy(confirming = intent.preset, presetProblems = emptyList()) }
+            StorageIntent.DismissPreset -> mutableState.update { it.copy(confirming = null, presetProblems = emptyList()) }
+            is StorageIntent.ApplyPreset -> viewModelScope.launch { applyPreset(intent.restart) }
             StorageIntent.RestoreAll -> viewModelScope.launch {
                 try {
                     store.restoreAllStorage()
@@ -69,7 +90,37 @@ internal class StorageViewModel(private val store: BoggartStore) : ViewModel() {
         }
     }
 
+    private suspend fun applyPreset(restart: Boolean) {
+        val preset = state.value.confirming ?: return
+        try {
+            val changes = store.applyStoragePreset(preset)
+            mutableState.update { it.copy(confirming = null, presetProblems = emptyList()) }
+            if (restart) {
+                store.restartApp()
+                return
+            }
+            effectChannel.send(UiEffect.Message(UiMessage(R.plurals.boggart_preset_applied, listOf(changes.size), plural = changes.size)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: StoragePresetException) {
+            // 아무것도 쓰지 않았다. 다이얼로그에 이유를 보이고 열어 둔다.
+            mutableState.update { it.copy(presetProblems = e.problems) }
+            return
+        } catch (e: Exception) {
+            mutableState.update { it.copy(confirming = null) }
+            effectChannel.send(UiEffect.Message(UiMessage(R.string.boggart_prefs_failed, listOf(e.message.orEmpty()))))
+        }
+        load()
+    }
+
     private suspend fun load() {
+        val (presets, presetsError) = try {
+            store.storagePresets() to null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IllegalArgumentException) {
+            emptyList<StoragePreset>() to e.message.orEmpty()
+        }
         try {
             var changedCount = 0
             val sections = StorageKind.ALL.mapNotNull { kind ->
@@ -83,7 +134,9 @@ internal class StorageViewModel(private val store: BoggartStore) : ViewModel() {
                 }
                 StorageSection(kind, rows)
             }
-            mutableState.value = StorageState(loading = false, sections = sections, changedCount = changedCount)
+            mutableState.update {
+                it.copy(loading = false, sections = sections, changedCount = changedCount, presets = presets, presetsError = presetsError)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

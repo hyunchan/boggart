@@ -8,6 +8,28 @@ import io.github.hyunchan.boggart.android.ui.home.HomeContent
 import io.github.hyunchan.boggart.android.ui.home.HomeTab
 import io.github.hyunchan.boggart.control.PrefValue
 import io.github.hyunchan.boggart.control.StorageKind
+import io.github.hyunchan.boggart.control.StoragePreset
+import io.github.hyunchan.boggart.control.StoragePresetValue
+
+private val PREVIEW_PRESETS = listOf(
+    StoragePreset(
+        "first-launch",
+        "First launch",
+        "As if the app had just been installed",
+        listOf(
+            StoragePresetValue(StorageKind.SHARED_PREFERENCES, "settings", "launch_count", PrefValue.IntValue(0)),
+            StoragePresetValue(StorageKind.SHARED_PREFERENCES, "settings", "last_seen_version", null),
+            StoragePresetValue(StorageKind.SHARED_PREFERENCES, "session", null, null),
+            StoragePresetValue(StorageKind.DATA_STORE, "userPrefs", "show_ids", PrefValue.BooleanValue(true)),
+        ),
+    ),
+    StoragePreset(
+        "power-user",
+        "Power user",
+        null,
+        listOf(StoragePresetValue(StorageKind.SHARED_PREFERENCES, "settings", "launch_count", PrefValue.IntValue(100))),
+    ),
+)
 
 private val PREVIEW_FILES = StorageState(
     loading = false,
@@ -23,6 +45,7 @@ private val PREVIEW_FILES = StorageState(
         StorageSection(StorageKind.DATA_STORE, listOf(PrefsFileRow("userPrefs", 3, 1, encrypted = false))),
     ),
     changedCount = 4,
+    presets = PREVIEW_PRESETS,
 )
 
 private val PREVIEW_ENTRIES = PrefsFileState(
@@ -45,8 +68,27 @@ private val PREVIEW_ENTRIES = PrefsFileState(
 private fun StoragePreview() {
     BoggartTheme {
         HomeContent(HomeTab.Storage, HomeTab.entries, onTab = {}, onBack = {}) { _, modifier ->
-            StorageContent(PREVIEW_FILES, onOpenFile = { _, _ -> }, onRestoreAll = {}, onRestartApp = {}, modifier = modifier)
+            StorageContent(PREVIEW_FILES, onOpenFile = { _, _ -> }, onRestoreAll = {}, onRestartApp = {}, onOpenPreset = {}, onDismissPreset = {}, onApplyPreset = {}, modifier = modifier)
         }
+    }
+}
+
+@Preview(name = "저장소 프리셋 적용 확인 · 다크 · 적용하지 못함", widthDp = 380, heightDp = 640, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun StoragePresetDialogPreview() {
+    BoggartTheme {
+        StorageContent(
+            PREVIEW_FILES.copy(
+                confirming = PREVIEW_PRESETS.first(),
+                presetProblems = listOf("The dataStore file 'userPrefs' isn't open yet. Open a screen of the app that uses it, then try again."),
+            ),
+            onOpenFile = { _, _ -> },
+            onRestoreAll = {},
+            onRestartApp = {},
+            onOpenPreset = {},
+            onDismissPreset = {},
+            onApplyPreset = {},
+        )
     }
 }
 

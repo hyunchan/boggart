@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
@@ -62,6 +64,8 @@ import io.github.hyunchan.boggart.android.ui.common.PrefKeyError
 import io.github.hyunchan.boggart.android.ui.common.storeViewModel
 import io.github.hyunchan.boggart.control.PrefValue
 import io.github.hyunchan.boggart.control.StorageKind
+import io.github.hyunchan.boggart.control.StoragePreset
+import io.github.hyunchan.boggart.control.StoragePresetValue
 
 /** 홈의 저장소 탭. 저장 방식별 섹션에 파일을 나열한다. 탭이 보일 때와 화면에 돌아올 때마다 다시 읽는다. */
 @Composable
@@ -83,6 +87,9 @@ internal fun StorageScreen(
         onOpenFile = onOpenFile,
         onRestoreAll = { viewModel.onIntent(StorageIntent.RestoreAll) },
         onRestartApp = { viewModel.onIntent(StorageIntent.RestartApp) },
+        onOpenPreset = { viewModel.onIntent(StorageIntent.OpenPreset(it)) },
+        onDismissPreset = { viewModel.onIntent(StorageIntent.DismissPreset) },
+        onApplyPreset = { restart -> viewModel.onIntent(StorageIntent.ApplyPreset(restart)) },
         modifier = modifier,
     )
 }
@@ -97,6 +104,9 @@ internal fun StorageContent(
     onOpenFile: (kind: String, name: String) -> Unit,
     onRestoreAll: () -> Unit,
     onRestartApp: () -> Unit,
+    onOpenPreset: (StoragePreset) -> Unit,
+    onDismissPreset: () -> Unit,
+    onApplyPreset: (restart: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var confirmRestore by remember { mutableStateOf(false) }
@@ -111,6 +121,17 @@ internal fun StorageContent(
             )
         }
         LazyColumn(modifier = Modifier.fillMaxSize()) {
+            // 프리셋은 저장 방식을 넘나드는 묶음이라 저장 방식 섹션보다 위에 둔다. 파일이 없으면 섹션도 없다.
+            if (state.presets.isNotEmpty() || state.presetsError != null) {
+                item(key = "section:presets") { SectionHeader(stringResource(R.string.boggart_storage_presets)) }
+                state.presetsError?.let { error ->
+                    item(key = "presets:error") { Notice(stringResource(R.string.boggart_storage_presets_error, error)) }
+                }
+                items(state.presets, key = { "preset:${it.id}" }) { preset ->
+                    PresetRow(preset, onClick = { onOpenPreset(preset) })
+                    HorizontalDivider()
+                }
+            }
             state.sections.forEach { section ->
                 item(key = "section:${section.kind}") { SectionHeader(kindLabel(section.kind)) }
                 // DataStore는 등록한 것만 보이므로 비는 일은 SharedPreferences뿐이다.
@@ -148,6 +169,76 @@ internal fun StorageContent(
             onDismiss = { confirmRestart = false },
         )
     }
+    state.confirming?.let { preset -> PresetDialog(preset, state.presetProblems, onApply = onApplyPreset, onDismiss = onDismissPreset) }
+}
+
+@Composable
+private fun PresetRow(preset: StoragePreset, onClick: () -> Unit) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Text(preset.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val muted = MaterialTheme.typography.labelMedium
+        preset.description?.let {
+            Text(it, style = muted, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Text(
+            pluralStringResource(R.plurals.boggart_preset_values, preset.values.size, preset.values.size),
+            style = muted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * 프리셋 적용 확인. 무엇이 바뀌는지 줄마다 보여 준다. 시작할 때만 읽는 값이 흔해 "적용 후 다시 시작"을 함께 둔다.
+ * 적용하지 못하면(아무것도 쓰지 않았다) [problems]를 보이고 닫지 않는다.
+ */
+@Composable
+private fun PresetDialog(preset: StoragePreset, problems: List<String>, onApply: (restart: Boolean) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(preset.name) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                preset.description?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                Text(stringResource(R.string.boggart_preset_message), style = MaterialTheme.typography.bodyMedium)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    preset.values.forEach { value ->
+                        Text(
+                            presetLine(value),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (problems.isNotEmpty()) {
+                    Text(stringResource(R.string.boggart_preset_problems), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    problems.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                }
+                Text(
+                    stringResource(R.string.boggart_preset_restart_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            Row {
+                TextButton(onClick = { onApply(true) }) { Text(stringResource(R.string.boggart_preset_apply_restart)) }
+                TextButton(onClick = { onApply(false) }) { Text(stringResource(R.string.boggart_preset_apply)) }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.boggart_cancel)) } },
+    )
+}
+
+@Composable
+private fun presetLine(item: StoragePresetValue): String {
+    val key = item.key ?: return stringResource(R.string.boggart_preset_clear, item.file)
+    val value = item.value ?: return stringResource(R.string.boggart_preset_delete, item.file, key)
+    return stringResource(R.string.boggart_preset_set, item.file, key, PrefInputs.preview(value))
 }
 
 /** 앱 다시 시작 확인. 메모리에만 있는 것(임시 규칙·캡처한 호출·모드·지연)이 사라지는 게 가장 큰 함정이라 꼭 적는다. */

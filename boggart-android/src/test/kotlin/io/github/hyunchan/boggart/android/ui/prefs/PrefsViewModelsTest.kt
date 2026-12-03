@@ -181,4 +181,63 @@ class PrefsViewModelsTest {
         PrefsFileViewModel(SP, "settings", store).onIntent(PrefsFileIntent.RestartApp)
         assertEquals(2, store.restarts)
     }
+
+    @Test
+    fun `presets are listed and applied, then restored with the rest`() = runTest {
+        store.presetsText = """{"version":1,"presets":[{"id":"fresh","name":"Fresh","values":
+            {"sharedPreferences":{"settings":{"launches":{"type":"int","value":0},"dark":null}}}}]}"""
+        val vm = StorageViewModel(store)
+        vm.onIntent(StorageIntent.Refresh)
+        val preset = vm.state.value.presets.single()
+        assertEquals("Fresh", preset.name)
+
+        vm.onIntent(StorageIntent.OpenPreset(preset))
+        assertEquals(preset, vm.state.value.confirming)
+        vm.onIntent(StorageIntent.ApplyPreset(restart = false))
+        val message = (vm.effects.first() as UiEffect.Message).message
+        assertEquals(R.plurals.boggart_preset_applied, message.res)
+        assertEquals(2, message.plural)
+        assertEquals(null, vm.state.value.confirming)
+        assertEquals(2, vm.state.value.changedCount)
+        assertEquals(mapOf<String, PrefValue>("launches" to PrefValue.IntValue(0)), store.prefsFiles.getValue("settings"))
+        assertEquals(0, store.restarts)
+
+        vm.onIntent(StorageIntent.RestoreAll)
+        vm.effects.first()
+        assertEquals(PrefValue.IntValue(3), store.prefsFiles.getValue("settings")["launches"])
+    }
+
+    @Test
+    fun `apply and restart restarts only after the values are written`() = runTest {
+        store.presetsText = """{"version":1,"presets":[
+            {"id":"ok","values":{"sharedPreferences":{"settings":{"launches":{"type":"int","value":9}}}}},
+            {"id":"bad","values":{"sharedPreferences":{"settings":{"launches":{"type":"string","value":"9"}}}}}]}"""
+        val vm = StorageViewModel(store)
+        vm.onIntent(StorageIntent.Refresh)
+        val (ok, bad) = vm.state.value.presets
+
+        vm.onIntent(StorageIntent.OpenPreset(bad))
+        vm.onIntent(StorageIntent.ApplyPreset(restart = true))
+        assertEquals(bad, vm.state.value.confirming)
+        assertTrue("stored as int" in vm.state.value.presetProblems.single())
+        assertEquals(0, store.restarts)
+        assertEquals(PrefValue.IntValue(3), store.prefsFiles.getValue("settings")["launches"])
+
+        vm.onIntent(StorageIntent.DismissPreset)
+        assertEquals(emptyList(), vm.state.value.presetProblems)
+        vm.onIntent(StorageIntent.OpenPreset(ok))
+        vm.onIntent(StorageIntent.ApplyPreset(restart = true))
+        assertEquals(1, store.restarts)
+        assertEquals(PrefValue.IntValue(9), store.prefsFiles.getValue("settings")["launches"])
+    }
+
+    @Test
+    fun `a broken presets file shows why`() = runTest {
+        store.presetsText = "{"
+        val vm = StorageViewModel(store)
+        vm.onIntent(StorageIntent.Refresh)
+        assertEquals(emptyList(), vm.state.value.presets)
+        assertTrue(vm.state.value.presetsError.orEmpty().startsWith("storage.json"))
+        assertEquals(2, vm.state.value.sections.single().files.size)
+    }
 }

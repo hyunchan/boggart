@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "presets": [
+    {
+      "id": "first-launch",
+      "name": "First launch",
+      "description": "As if the app had just been installed. Restart to see \"Launch 1\".",
+      "values": {
+        "sharedPreferences": {
+          "settings": {
+            "launch_count": null,
+            "hide_completed": null
+          }
+        },
+        "dataStore": {
+          "userPrefs": {
+            "show_ids": null
+          }
+        }
+      }
+    },
+    {
+      "id": "returning-user",
+      "name": "Returning user",
+      "description": "Launched 100 times, with completed to-dos and ids hidden.",
+      "values": {
+        "sharedPreferences": {
+          "settings": {
+            "launch_count": { "type": "int", "value": 100 },
+            "hide_completed": { "type": "boolean", "value": true }
+          }
+        },
+        "dataStore": {
+          "userPrefs": {
+            "show_ids": { "type": "boolean", "value": false }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,5 +1,4 @@
 package io.github.hyunchan.boggart.android.ui.common
-import androidx.annotation.StringRes
 import io.github.hyunchan.boggart.Boggart
 import io.github.hyunchan.boggart.BoggartRequest
 import io.github.hyunchan.boggart.Exchange
@@ -10,6 +9,9 @@ import io.github.hyunchan.boggart.Rule
 import io.github.hyunchan.boggart.android.BoggartAndroid
 import io.github.hyunchan.boggart.control.PrefValue
 import io.github.hyunchan.boggart.control.StorageEditor
+import io.github.hyunchan.boggart.control.StoragePreset
+import io.github.hyunchan.boggart.control.StoragePresetChange
+import io.github.hyunchan.boggart.control.applyTo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -129,6 +131,12 @@ internal interface BoggartStore {
     /** Boggart가 바꾼 값을 모든 저장 방식에서 원래대로. 되돌린 키 수. */
     suspend fun restoreAllStorage(): Int
 
+    /** 빌드에 넣은 저장소 프리셋. 형식이 틀리면 [IllegalArgumentException]. */
+    suspend fun storagePresets(): List<StoragePreset>
+
+    /** [preset]을 적용하고 바뀐 키를 돌려준다. 쓸 수 없는 값이 있으면 아무것도 쓰지 않고 [io.github.hyunchan.boggart.control.StoragePresetException]. */
+    suspend fun applyStoragePreset(preset: StoragePreset): List<StoragePresetChange>
+
     /** 앱을 다시 시작한다. 프로세스가 죽으므로 돌아오지 않는 것으로 본다. */
     fun restartApp()
 }
@@ -226,6 +234,10 @@ internal object GlobalBoggartStore : BoggartStore {
 
     override suspend fun restoreAllStorage(): Int = outliving { storage.values.sumOf { it.restore().size } }
 
+    override suspend fun storagePresets(): List<StoragePreset> = BoggartAndroid.storagePresets()
+
+    override suspend fun applyStoragePreset(preset: StoragePreset): List<StoragePresetChange> = outliving { preset.applyTo(storage) }
+
     override fun restartApp() {
         BoggartAndroid.restartApp()
     }
@@ -244,8 +256,11 @@ internal object GlobalBoggartStore : BoggartStore {
     }
 }
 
-/** ViewModel이 화면에 보낼 문구. 리소스를 모르는 ViewModel 대신 화면이 문자열로 바꾼다. */
-internal data class UiMessage(@param:StringRes val res: Int, val args: List<Any> = emptyList())
+/**
+ * ViewModel이 화면에 보낼 문구. 리소스를 모르는 ViewModel 대신 화면이 문자열로 바꾼다.
+ * [plural]이 있으면 [res]는 plurals 리소스이고 그 수량으로 고른다.
+ */
+internal data class UiMessage(val res: Int, val args: List<Any> = emptyList(), val plural: Int? = null)
 
 /** 한 번만 처리하는 화면 효과. */
 internal sealed interface UiEffect {

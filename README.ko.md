@@ -298,12 +298,13 @@ val store = PreferenceDataStoreFactory.create { … }.withBoggart("session")  //
 
 | 명령 | 하는 일 |
 |---|---|
-| `GET /storage` | 저장 방식별 모든 파일과 값, 값의 타입. `kind`는 `sharedPreferences`(파일 이름은 앱이 `getSharedPreferences`에 넘기는 이름) 또는 `dataStore`(등록한 이름). `changes`는 Boggart가 바꾼 키와 바꾸기 전 값 |
+| `GET /storage` | 저장 방식별 모든 파일과 값, 값의 타입. `kind`는 `sharedPreferences`(파일 이름은 앱이 `getSharedPreferences`에 넘기는 이름) 또는 `dataStore`(등록한 이름). `changes`는 Boggart가 바꾼 키와 바꾸기 전 값. `presets`는 [저장소 프리셋](#저장소-프리셋) 목록 |
 | `GET /storage/{kind}/{file}` | 파일 하나 |
 | `PUT /storage/{kind}/{file}/{key}` | `{"value": false}`로 값 쓰기. 새 키는 `type`이 필요: `string`·`int`·`long`·`float`·`double`(DataStore만)·`boolean`·`stringSet`(문자열 배열). 이미 있는 키는 타입을 유지. DataStore의 `byteArray`는 base64로 보이고 고칠 수 없으며 지우기와 되돌리기만 됨 |
 | `DELETE /storage/{kind}/{file}/{key}` | 키 지우기. 앱이 한 번도 쓰지 않은 상태가 됨 |
 | `DELETE /storage/{kind}/{file}` | 파일의 키 모두 지우기 |
 | `POST /storage/restore` | Boggart가 바꾼 값을 모두 원래대로 |
+| `POST /storage/presets/{id}` | [저장소 프리셋](#저장소-프리셋)을 적용합니다. `applied`에 바뀐 키와 바꾸기 전 값이 담깁니다. 쓸 수 없는 값이 하나라도 있으면 아무것도 쓰지 않습니다(409와 이유) |
 | `POST /app/restart` | 시작할 때 읽는 값이 반영되도록 앱을 다시 시작합니다. 앱이 화면에 보여야 합니다(Android가 백그라운드 앱이 스스로 다시 뜨는 걸 막으므로 아니면 409 `APP_NOT_VISIBLE`). 다시 응답할 때까지 `GET /status`를 확인합니다 |
 
 ```bash
@@ -313,6 +314,47 @@ curl -X DELETE localhost:8765/storage/sharedPreferences/settings/last_seen_versi
 ```
 
 키에 `/`가 있으면 `%2F`로 인코딩합니다. `EncryptedSharedPreferences`로 쓴 파일은 `"encrypted": true`로 표시되고 바꿀 수 없습니다. Boggart는 키마다 처음 바꾸기 전 값을 기억하므로, `POST /storage/restore`나 `POST /reset`으로 앱을 원래 상태로 되돌릴 수 있습니다. 앱을 다시 시작한 뒤에도 됩니다. 되돌리면 그 사이 앱이 같은 키에 쓴 값도 원래 값으로 덮입니다. 끄려면 `preferences = false`로 둡니다.
+
+### 저장소 프리셋
+
+준비된 상태(첫 실행, 로그아웃한 사용자, 안내를 모두 본 사용자 등)를 한 번에 만들려면 debug 에셋의 `rules.json` 옆 `storage.json`에 값을 적어 둡니다.
+
+```
+src/debug/assets/boggart/storage.json
+```
+
+```json
+{
+  "version": 1,
+  "presets": [
+    {
+      "id": "logged-out",
+      "name": "Logged out, first launch",
+      "description": "Clears the session and resets the launch counter",
+      "values": {
+        "sharedPreferences": {
+          "settings": {
+            "launch_count": { "type": "int", "value": 0 },
+            "last_seen_version": null
+          },
+          "session": null
+        },
+        "dataStore": {
+          "userPrefs": { "show_ids": { "type": "boolean", "value": true } }
+        }
+      }
+    }
+  ]
+}
+```
+
+| 필드 | 뜻 |
+|---|---|
+| `id` | 파일 안에서 겹치지 않는 이름. `POST /storage/presets/{id}`에 씁니다 |
+| `name`, `description` | 앱에 보이는 이름과 설명. `name`을 생략하면 `id`를 씁니다 |
+| `values` | 저장 방식 → 파일 → 키 → `{"type", "value"}`. `GET /storage`가 보여 주는 모양과 같아서 거기서 복사해 올 수 있습니다. `type`은 생략할 수 없습니다. 키를 `null`로 두면 지우고, 파일을 `null`로 두면 비웁니다 |
+
+프리셋은 **저장소** 탭 맨 위에 보입니다. 누르면 바뀔 값을 보여 주고, **적용** 또는 시작할 때 읽는 값을 위한 **적용 후 다시 시작**을 고릅니다. 규칙 프리셋처럼 켜 두는 것이 아니라 값을 한 번 쓰는 것이라, 그 뒤에 앱이 값을 바꿀 수 있습니다. **모두 되돌리기**로 바뀐 값이 원래대로 돌아갑니다. Boggart는 쓰기 전에 모든 값을 확인하므로(DataStore는 등록되고 앱이 연 상태여야 하고, 이미 있는 키는 타입을 유지) 프리셋은 모두 적용되거나 하나도 적용되지 않습니다. 파일은 열 때마다 다시 읽으므로 고친 파일은 앱을 다시 설치하면 보입니다. 파일을 읽지 못하면 탭에 이유가 나옵니다.
 
 ## 명령줄로 제어하기
 
@@ -368,7 +410,7 @@ curl -X POST localhost:8765/reset
 claude mcp add --transport http boggart http://localhost:8765/mcp
 ```
 
-Streamable HTTP 서버를 지원하는 다른 클라이언트도 같은 주소를 씁니다. 도구는 `boggart_status`, `boggart_set_mode`, `boggart_set_delay`, `boggart_reset`, `boggart_restart_app`, `boggart_list_calls`, `boggart_get_call`, `boggart_wait_for_call`, `boggart_list_rules`, `boggart_put_rule`, `boggart_set_rule_enabled`, `boggart_delete_rule`, `boggart_import_rules`, `boggart_get_storage`, `boggart_put_value`, `boggart_delete_value`입니다. 서버가 세션을 두지 않으므로 forward가 살아 있는 한 앱이 재시작돼도 그대로 동작합니다. 기기를 다시 연결했다면 `adb forward`를 다시 실행합니다.
+Streamable HTTP 서버를 지원하는 다른 클라이언트도 같은 주소를 씁니다. 도구는 `boggart_status`, `boggart_set_mode`, `boggart_set_delay`, `boggart_reset`, `boggart_restart_app`, `boggart_list_calls`, `boggart_get_call`, `boggart_wait_for_call`, `boggart_list_rules`, `boggart_put_rule`, `boggart_set_rule_enabled`, `boggart_delete_rule`, `boggart_import_rules`, `boggart_get_storage`, `boggart_put_value`, `boggart_delete_value`, `boggart_apply_storage_preset`입니다. 서버가 세션을 두지 않으므로 forward가 살아 있는 한 앱이 재시작돼도 그대로 동작합니다. 기기를 다시 연결했다면 `adb forward`를 다시 실행합니다.
 
 **curl과 MCP 중 고르기.** 셸 명령을 실행할 수 있는 에이전트(Claude Code 등)나 테스트 스크립트라면 위의 curl 명령만으로 모든 기능을 쓸 수 있습니다. MCP는 셸이 없는 클라이언트에서 쓰거나, 규칙 스키마로 입력을 검증받고 싶을 때 유용합니다. 도구 정의는 규칙 스키마를 포함해 약 21KB이고, 클라이언트에 따라 이 정의가 세션 컨텍스트에 계속 실릴 수 있습니다.
 
@@ -388,8 +430,8 @@ class App : Application() {
             overlayAnchor = OverlayAnchor.TopEnd  // 버블이 처음 놓이는 귀퉁이
             overlayExtraHorizontalDp = 0          // 귀퉁이에서 안쪽으로 더 띄우기, 0~64
             overlayExtraVerticalDp = 0            // 0~96
-            assetsDir = "boggart"    // assets/<assetsDir>/rules.json
-            loadAssets = true        // 프리셋 불러오기
+            assetsDir = "boggart"    // assets/<assetsDir>/rules.json과 storage.json
+            loadAssets = true        // 규칙 프리셋과 저장소 프리셋 불러오기
             persistence = true       // 저장 규칙과 프리셋 켜짐 상태를 재시작 후에도 유지
             remoteControl = true     // adb로 명령 받기(위 참고)
             preferences = true       // SharedPreferences와 등록한 DataStore를 읽고 바꾸고 되돌리기
@@ -459,6 +501,8 @@ curl -X PUT localhost:8765/storage/sharedPreferences/settings/launch_count -d '{
 ```bash
 curl -X PUT localhost:8765/storage/dataStore/userPrefs/show_ids -d '{"type": "boolean", "value": false}'
 ```
+
+**저장소** 탭에는 이 세 값을 함께 바꾸는 [저장소 프리셋](#저장소-프리셋) **First launch**와 **Returning user**도 있습니다.
 
 ## 알려진 제약
 

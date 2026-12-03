@@ -19,6 +19,8 @@ import io.github.hyunchan.boggart.control.BoggartMcp
 import io.github.hyunchan.boggart.control.StorageBackend
 import io.github.hyunchan.boggart.control.StorageEditor
 import io.github.hyunchan.boggart.control.StorageKind
+import io.github.hyunchan.boggart.control.StoragePreset
+import io.github.hyunchan.boggart.control.StoragePresetsJson
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -68,10 +70,10 @@ public object BoggartAndroid {
     private const val RESTART_DELAY_MS = 300L
 
     public class Config internal constructor() {
-        /** 에셋 디렉토리. `assets/<assetsDir>/rules.json`, `assets/<assetsDir>/bodies/`. */
+        /** 에셋 디렉토리. `assets/<assetsDir>/rules.json`, `assets/<assetsDir>/bodies/`, 저장소 프리셋 `assets/<assetsDir>/storage.json`. */
         public var assetsDir: String = DEFAULT_ASSETS_DIR
 
-        /** false면 프리셋 규칙을 등록하지 않는다. 바디 해석기는 저장 규칙도 쓰므로 항상 등록한다. */
+        /** false면 프리셋 규칙과 저장소 프리셋을 읽지 않는다. 바디 해석기는 저장 규칙도 쓰므로 항상 등록한다. */
         public var loadAssets: Boolean = true
 
         /** false면 저장 규칙을 쓰지 않고, 프리셋 enabled 토글도 메모리에만 둔다. */
@@ -136,6 +138,8 @@ public object BoggartAndroid {
         val presetRules: PresetRuleSource?,
         val savedRules: SavedRuleSource?,
         val loading: List<Deferred<Unit>>,
+        /** 저장소 프리셋 파일의 내용. 파일이 없으면 null. `loadAssets = false`면 이 함수가 없다. */
+        val storagePresetsText: (suspend () -> String?)?,
     )
 
     @Volatile
@@ -275,6 +279,16 @@ public object BoggartAndroid {
         installedApp?.let(AppRestart::restart)
     }
 
+    /**
+     * 빌드에 넣은 저장소 프리셋. 파일이 없거나 저장소·에셋을 쓰지 않으면 빈 목록.
+     * 형식이 틀리면 [IllegalArgumentException](고칠 곳을 담은 메시지)을 던진다.
+     */
+    internal suspend fun storagePresets(): List<StoragePreset> {
+        if (!storageEnabled) return emptyList()
+        val text = installation?.storagePresetsText?.invoke() ?: return emptyList()
+        return StoragePresetsJson.parse(text)
+    }
+
     /** 켜진 저장 방식 → 편집기. 원격 제어가 요청마다 부른다. */
     internal fun storageEditors(): Map<String, StorageEditor> = buildMap {
         prefsEditor?.let { put(StorageKind.SHARED_PREFERENCES, it) }
@@ -362,7 +376,13 @@ public object BoggartAndroid {
                     if (error != null && error !is CancellationException) logger("Failed to load Boggart rules", error)
                 }
             }
-            installation = Installation(scope, presetRules, savedRules, loading)
+            val storagePresetsText: (suspend () -> String?)? = if (config.loadAssets) {
+                // 열 때마다 다시 읽는다. 파일이 작고, 고친 뒤 다시 설치하면 바로 보인다.
+                { withContext(Dispatchers.IO) { openAsset("${config.assetsDir}/${StoragePresetsJson.FILE_NAME}")?.use { it.readBytes().toString(Charsets.UTF_8) } } }
+            } else {
+                null
+            }
+            installation = Installation(scope, presetRules, savedRules, loading, storagePresetsText)
             scope.launch {
                 runCatching { loading.awaitAll() }
                 info("Rules loaded in ${elapsedMs()} ms")
@@ -381,6 +401,7 @@ public object BoggartAndroid {
             info = { mapOf("packageName" to packageName, "socket" to "localabstract:$socketName") },
             storage = { storageEditors() },
             restartApp = { installedApp?.let { AppRestart.restartLater(it, RESTART_DELAY_MS) } ?: false },
+            storagePresets = { storagePresets() },
         )
         val server = ControlServer(socketName, control, BoggartMcp(control)) { message, error -> Log.w(TAG, message, error) }
         if (!server.start()) return null

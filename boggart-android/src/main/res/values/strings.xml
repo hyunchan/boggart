@@ -357,4 +357,22 @@
     <string name="boggart_restart_title">Restart the app?</string>
     <string name="boggart_restart_message">The app closes and opens again from its first screen, so values it reads only at startup take effect. Temporary rules, captured calls, the mode and the delay are cleared; stored values and saved rules stay.</string>
     <string name="boggart_restart_confirm">Restart</string>
+    <string name="boggart_storage_presets">Presets</string>
+    <string name="boggart_storage_presets_error">Couldn\'t read the presets. %1$s</string>
+    <plurals name="boggart_preset_values">
+        <item quantity="one">1 value</item>
+        <item quantity="other">%d values</item>
+    </plurals>
+    <string name="boggart_preset_message">These values change at once. Restore all puts them back.</string>
+    <string name="boggart_preset_set">%1$s · %2$s → %3$s</string>
+    <string name="boggart_preset_delete">%1$s · %2$s: deleted</string>
+    <string name="boggart_preset_clear">%1$s: every key deleted</string>
+    <string name="boggart_preset_restart_note">Apply and restart also clears temporary rules, captured calls, the mode and the delay.</string>
+    <string name="boggart_preset_problems">Nothing was changed:</string>
+    <string name="boggart_preset_apply">Apply</string>
+    <string name="boggart_preset_apply_restart">Apply and restart</string>
+    <plurals name="boggart_preset_applied">
+        <item quantity="one">Changed 1 value</item>
+        <item quantity="other">Changed %d values</item>
+    </plurals>
 </resources>

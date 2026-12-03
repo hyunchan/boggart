@@ -13,6 +13,10 @@ import io.github.hyunchan.boggart.control.PrefValue
 import io.github.hyunchan.boggart.control.StorageBackend
 import io.github.hyunchan.boggart.control.StorageEditor
 import io.github.hyunchan.boggart.control.StorageKind
+import io.github.hyunchan.boggart.control.StoragePreset
+import io.github.hyunchan.boggart.control.StoragePresetChange
+import io.github.hyunchan.boggart.control.StoragePresetsJson
+import io.github.hyunchan.boggart.control.applyTo
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -116,6 +120,13 @@ internal class FakeBoggartStore(exchanges: List<Exchange> = emptyList()) : Bogga
     }
 
     override suspend fun restoreAllStorage(): Int = storage.values.sumOf { it.restore().size }
+
+    /** 빌드에 넣은 `storage.json` 내용. null이면 파일이 없다. */
+    var presetsText: String? = null
+
+    override suspend fun storagePresets(): List<StoragePreset> = presetsText?.let(StoragePresetsJson::parse).orEmpty()
+
+    override suspend fun applyStoragePreset(preset: StoragePreset): List<StoragePresetChange> = preset.applyTo(storage)
 
     var restarts = 0
 
