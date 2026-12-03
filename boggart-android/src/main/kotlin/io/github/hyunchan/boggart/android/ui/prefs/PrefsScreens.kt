@@ -82,6 +82,7 @@ internal fun StorageScreen(
         state,
         onOpenFile = onOpenFile,
         onRestoreAll = { viewModel.onIntent(StorageIntent.RestoreAll) },
+        onRestartApp = { viewModel.onIntent(StorageIntent.RestartApp) },
         modifier = modifier,
     )
 }
@@ -95,14 +96,18 @@ internal fun StorageContent(
     state: StorageState,
     onOpenFile: (kind: String, name: String) -> Unit,
     onRestoreAll: () -> Unit,
+    onRestartApp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var confirmRestore by remember { mutableStateOf(false) }
+    var confirmRestart by remember { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxSize()) {
         if (state.changedCount > 0) {
+            // 바꾼 값을 앱이 시작할 때만 읽으면 다시 시작해야 보이므로, 띠의 ⋮에 앱 다시 시작을 둔다.
             Notice(
                 pluralStringResource(R.plurals.boggart_prefs_changed_banner, state.changedCount, state.changedCount),
                 action = stringResource(R.string.boggart_prefs_restore_all) to { confirmRestore = true },
+                menu = listOf(stringResource(R.string.boggart_restart_app) to { confirmRestart = true }),
             )
         }
         LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -134,6 +139,27 @@ internal fun StorageContent(
             dismissButton = { TextButton(onClick = { confirmRestore = false }) { Text(stringResource(R.string.boggart_cancel)) } },
         )
     }
+    if (confirmRestart) {
+        RestartAppDialog(
+            onConfirm = {
+                confirmRestart = false
+                onRestartApp()
+            },
+            onDismiss = { confirmRestart = false },
+        )
+    }
+}
+
+/** 앱 다시 시작 확인. 메모리에만 있는 것(임시 규칙·캡처한 호출·모드·지연)이 사라지는 게 가장 큰 함정이라 꼭 적는다. */
+@Composable
+private fun RestartAppDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.boggart_restart_title)) },
+        text = { Text(stringResource(R.string.boggart_restart_message)) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.boggart_restart_confirm)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.boggart_cancel)) } },
+    )
 }
 
 @Composable
@@ -192,6 +218,7 @@ internal fun PrefsFileContent(
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var adding by rememberSaveable { mutableStateOf(false) }
     var confirmClear by rememberSaveable { mutableStateOf(false) }
+    var confirmRestart by rememberSaveable { mutableStateOf(false) }
     val presentCount = state.entries.count { it.value != null }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
@@ -202,7 +229,14 @@ internal fun PrefsFileContent(
                 title = { Text(state.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { BackButton(onBack) },
                 actions = {
-                    if (!state.encrypted && !state.unavailable) FileMenu(canClear = presentCount > 0, onAdd = { adding = true }, onClear = { confirmClear = true })
+                    if (!state.encrypted && !state.unavailable) {
+                        FileMenu(
+                            canClear = presentCount > 0,
+                            onAdd = { adding = true },
+                            onClear = { confirmClear = true },
+                            onRestart = { confirmRestart = true },
+                        )
+                    }
                 },
             )
         },
@@ -277,10 +311,19 @@ internal fun PrefsFileContent(
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.boggart_cancel)) } },
         )
     }
+    if (confirmRestart) {
+        RestartAppDialog(
+            onConfirm = {
+                confirmRestart = false
+                onIntent(PrefsFileIntent.RestartApp)
+            },
+            onDismiss = { confirmRestart = false },
+        )
+    }
 }
 
 @Composable
-private fun FileMenu(canClear: Boolean, onAdd: () -> Unit, onClear: () -> Unit) {
+private fun FileMenu(canClear: Boolean, onAdd: () -> Unit, onClear: () -> Unit, onRestart: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) {
@@ -294,6 +337,10 @@ private fun FileMenu(canClear: Boolean, onAdd: () -> Unit, onClear: () -> Unit) 
             DropdownMenuItem(text = { Text(stringResource(R.string.boggart_prefs_clear_file)) }, enabled = canClear, onClick = {
                 open = false
                 onClear()
+            })
+            DropdownMenuItem(text = { Text(stringResource(R.string.boggart_restart_app)) }, onClick = {
+                open = false
+                onRestart()
             })
         }
     }
@@ -520,13 +567,13 @@ private fun PrefInputError.message(): String = stringResource(
 
 /** 목록 위 안내 띠. 모드 안내 띠와 같은 옅은 모래색을 쓴다. [action]이 있으면 오른쪽에 버튼을 둔다. */
 @Composable
-private fun Notice(text: String, action: Pair<String, () -> Unit>? = null) {
+private fun Notice(text: String, action: Pair<String, () -> Unit>? = null, menu: List<Pair<String, () -> Unit>> = emptyList()) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.tertiaryContainer)
-            .padding(start = 16.dp, end = if (action == null) 16.dp else 4.dp, top = 2.dp, bottom = 2.dp),
+            .padding(start = 16.dp, end = if (action == null && menu.isEmpty()) 16.dp else 4.dp, top = 2.dp, bottom = 2.dp),
     ) {
         Text(
             text,
@@ -535,6 +582,22 @@ private fun Notice(text: String, action: Pair<String, () -> Unit>? = null) {
             modifier = Modifier.weight(1f).padding(vertical = 8.dp),
         )
         action?.let { (label, onClick) -> TextButton(onClick = onClick) { Text(label) } }
+        if (menu.isNotEmpty()) {
+            var open by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { open = true }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.boggart_more), tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                }
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    menu.forEach { (label, onClick) ->
+                        DropdownMenuItem(text = { Text(label) }, onClick = {
+                            open = false
+                            onClick()
+                        })
+                    }
+                }
+            }
+        }
     }
 }
 

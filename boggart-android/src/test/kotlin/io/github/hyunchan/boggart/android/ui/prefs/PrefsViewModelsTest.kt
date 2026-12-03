@@ -174,4 +174,11 @@ class PrefsViewModelsTest {
         assertFalse(vm.state.value.unavailable)
         assertEquals(listOf("show_ids"), vm.state.value.entries.map { it.key })
     }
+
+    @Test
+    fun `restart app goes to the store from both screens`() = runTest {
+        StorageViewModel(store).onIntent(StorageIntent.RestartApp)
+        PrefsFileViewModel(SP, "settings", store).onIntent(PrefsFileIntent.RestartApp)
+        assertEquals(2, store.restarts)
+    }
 }

@@ -353,4 +353,8 @@
     <string name="boggart_delay_value_s">%1$s s</string>
     <string name="boggart_delay_banner">Slow network: every call waits %1$s s longer.</string>
     <string name="boggart_prefs_unavailable_notice">This file isn\'t open yet. Boggart can see it once the app reads it, so open a screen of the app that uses it and come back.</string>
+    <string name="boggart_restart_app">Restart app</string>
+    <string name="boggart_restart_title">Restart the app?</string>
+    <string name="boggart_restart_message">The app closes and opens again from its first screen, so values it reads only at startup take effect. Temporary rules, captured calls, the mode and the delay are cleared; stored values and saved rules stay.</string>
+    <string name="boggart_restart_confirm">Restart</string>
 </resources>

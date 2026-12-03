@@ -327,4 +327,8 @@
     <string name="boggart_delay_value_s">%1$s초</string>
     <string name="boggart_delay_banner">느린 네트워크: 모든 호출이 %1$s초 더 기다립니다.</string>
     <string name="boggart_prefs_unavailable_notice">이 파일은 아직 열리지 않았습니다. 앱이 처음 읽어야 Boggart가 볼 수 있으니, 이 값을 쓰는 앱 화면을 연 뒤 돌아오세요.</string>
+    <string name="boggart_restart_app">앱 다시 시작</string>
+    <string name="boggart_restart_title">앱을 다시 시작할까요?</string>
+    <string name="boggart_restart_message">앱을 닫고 첫 화면부터 다시 엽니다. 시작할 때만 읽는 값이 반영됩니다. 임시 규칙·캡처한 호출·모드·지연은 사라지고, 저장된 값과 저장 규칙은 남습니다.</string>
+    <string name="boggart_restart_confirm">다시 시작</string>
 </resources>

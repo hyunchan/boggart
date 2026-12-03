@@ -292,7 +292,7 @@ val store = PreferenceDataStoreFactory.create { … }.withBoggart("session")  //
 
 `withBoggart()`는 같은 인스턴스를 그대로 돌려주고 앱의 읽기·쓰기에는 끼어들지 않습니다. Proto DataStore와 멀티 프로세스 DataStore는 지원하지 않습니다.
 
-앱 안에서는 Boggart 첫 화면의 **네트워크** 옆 **저장소** 탭에서 **SharedPreferences**나 **DataStore** 아래 파일을 엽니다. 키를 눌러 값을 고치거나 지우거나 원래대로 되돌리고, boolean은 스위치로 바로 바꿉니다. 키 추가와 파일 비우기는 ⋮에 있습니다. 맨 위의 **모두 되돌리기**는 Boggart가 바꾼 값을 모두 원래대로 돌립니다. Boggart는 앱이 쓰는 것과 같은 인스턴스로 고치므로 SharedPreferences 리스너가 불리고 DataStore 흐름은 새 값을 내보내며, 다시 시작할 필요가 없습니다. 앱이 시작할 때 한 번만 읽는 값은 앱을 다시 시작해야 반영됩니다.
+앱 안에서는 Boggart 첫 화면의 **네트워크** 옆 **저장소** 탭에서 **SharedPreferences**나 **DataStore** 아래 파일을 엽니다. 키를 눌러 값을 고치거나 지우거나 원래대로 되돌리고, boolean은 스위치로 바로 바꿉니다. 키 추가와 파일 비우기는 ⋮에 있습니다. 맨 위의 **모두 되돌리기**는 Boggart가 바꾼 값을 모두 원래대로 돌립니다. Boggart는 앱이 쓰는 것과 같은 인스턴스로 고치므로 SharedPreferences 리스너가 불리고 DataStore 흐름은 새 값을 내보내며, 다시 시작할 필요가 없습니다. 앱이 시작할 때 한 번만 읽는 값은 앱을 다시 시작해야 반영됩니다. 바뀐 값 띠나 파일 화면의 ⋮ 메뉴에서 **앱 다시 시작**을 누르면 앱을 닫고 첫 화면부터 다시 엽니다. 임시 규칙·캡처한 호출·모드·지연은 사라지고, 저장된 값과 저장 규칙은 남습니다.
 
 [원격 제어](#명령줄로-제어하기)로도 같은 일을 할 수 있습니다.
 
@@ -304,6 +304,7 @@ val store = PreferenceDataStoreFactory.create { … }.withBoggart("session")  //
 | `DELETE /storage/{kind}/{file}/{key}` | 키 지우기. 앱이 한 번도 쓰지 않은 상태가 됨 |
 | `DELETE /storage/{kind}/{file}` | 파일의 키 모두 지우기 |
 | `POST /storage/restore` | Boggart가 바꾼 값을 모두 원래대로 |
+| `POST /app/restart` | 시작할 때 읽는 값이 반영되도록 앱을 다시 시작합니다. 앱이 화면에 보여야 합니다(Android가 백그라운드 앱이 스스로 다시 뜨는 걸 막으므로 아니면 409 `APP_NOT_VISIBLE`). 다시 응답할 때까지 `GET /status`를 확인합니다 |
 
 ```bash
 curl -X PUT localhost:8765/storage/sharedPreferences/settings/launch_count -d '{"value": 0}'
@@ -367,7 +368,7 @@ curl -X POST localhost:8765/reset
 claude mcp add --transport http boggart http://localhost:8765/mcp
 ```
 
-Streamable HTTP 서버를 지원하는 다른 클라이언트도 같은 주소를 씁니다. 도구는 `boggart_status`, `boggart_set_mode`, `boggart_reset`, `boggart_list_calls`, `boggart_get_call`, `boggart_wait_for_call`, `boggart_list_rules`, `boggart_put_rule`, `boggart_set_rule_enabled`, `boggart_delete_rule`, `boggart_import_rules`, `boggart_get_storage`, `boggart_put_value`, `boggart_delete_value`입니다. 서버가 세션을 두지 않으므로 forward가 살아 있는 한 앱이 재시작돼도 그대로 동작합니다. 기기를 다시 연결했다면 `adb forward`를 다시 실행합니다.
+Streamable HTTP 서버를 지원하는 다른 클라이언트도 같은 주소를 씁니다. 도구는 `boggart_status`, `boggart_set_mode`, `boggart_set_delay`, `boggart_reset`, `boggart_restart_app`, `boggart_list_calls`, `boggart_get_call`, `boggart_wait_for_call`, `boggart_list_rules`, `boggart_put_rule`, `boggart_set_rule_enabled`, `boggart_delete_rule`, `boggart_import_rules`, `boggart_get_storage`, `boggart_put_value`, `boggart_delete_value`입니다. 서버가 세션을 두지 않으므로 forward가 살아 있는 한 앱이 재시작돼도 그대로 동작합니다. 기기를 다시 연결했다면 `adb forward`를 다시 실행합니다.
 
 **curl과 MCP 중 고르기.** 셸 명령을 실행할 수 있는 에이전트(Claude Code 등)나 테스트 스크립트라면 위의 curl 명령만으로 모든 기능을 쓸 수 있습니다. MCP는 셸이 없는 클라이언트에서 쓰거나, 규칙 스키마로 입력을 검증받고 싶을 때 유용합니다. 도구 정의는 규칙 스키마를 포함해 약 21KB이고, 클라이언트에 따라 이 정의가 세션 컨텍스트에 계속 실릴 수 있습니다.
 

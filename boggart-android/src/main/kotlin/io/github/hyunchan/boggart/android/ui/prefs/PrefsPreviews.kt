@@ -45,7 +45,7 @@ private val PREVIEW_ENTRIES = PrefsFileState(
 private fun StoragePreview() {
     BoggartTheme {
         HomeContent(HomeTab.Storage, HomeTab.entries, onTab = {}, onBack = {}) { _, modifier ->
-            StorageContent(PREVIEW_FILES, onOpenFile = { _, _ -> }, onRestoreAll = {}, modifier = modifier)
+            StorageContent(PREVIEW_FILES, onOpenFile = { _, _ -> }, onRestoreAll = {}, onRestartApp = {}, modifier = modifier)
         }
     }
 }

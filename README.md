@@ -292,7 +292,7 @@ val store = PreferenceDataStoreFactory.create { … }.withBoggart("session")  //
 
 `withBoggart()` hands back the same instance and doesn't sit in your app's reads or writes. Proto DataStore and multi-process DataStore aren't supported.
 
-In the app, open the **Storage** tab next to **Network** on Boggart's first screen and pick a file under **SharedPreferences** or **DataStore**: tap a key to edit, delete or restore it, flip a boolean with its switch, and add a key or clear the file from ⋮. **Restore all** at the top puts back everything Boggart changed. Boggart edits through the same instance the app uses, so SharedPreferences listeners are called, DataStore flows emit the new value, and nothing has to restart. A value the app reads only once at startup takes effect after you restart the app.
+In the app, open the **Storage** tab next to **Network** on Boggart's first screen and pick a file under **SharedPreferences** or **DataStore**: tap a key to edit, delete or restore it, flip a boolean with its switch, and add a key or clear the file from ⋮. **Restore all** at the top puts back everything Boggart changed. Boggart edits through the same instance the app uses, so SharedPreferences listeners are called, DataStore flows emit the new value, and nothing has to restart. A value the app reads only once at startup takes effect after you restart the app: **Restart app** in the ⋮ menu (on the changed-values band or in a file) closes the app and opens it again from its first screen. Temporary rules, captured calls, the mode and the delay are cleared; stored values and saved rules stay.
 
 The same is available over [remote control](#controlling-boggart-from-the-command-line):
 
@@ -304,6 +304,7 @@ The same is available over [remote control](#controlling-boggart-from-the-comman
 | `DELETE /storage/{kind}/{file}/{key}` | Removes a key, as if the app had never written it |
 | `DELETE /storage/{kind}/{file}` | Removes every key in a file |
 | `POST /storage/restore` | Puts back every value Boggart changed |
+| `POST /app/restart` | Restarts the app so values read at startup take effect. The app must be on screen (409 `APP_NOT_VISIBLE` otherwise, since Android doesn't let a background app reopen itself). Poll `GET /status` until it answers again |
 
 ```bash
 curl -X PUT localhost:8765/storage/sharedPreferences/settings/launch_count -d '{"value": 0}'
@@ -367,7 +368,7 @@ The same socket also speaks [MCP](https://modelcontextprotocol.io) at `/mcp`, so
 claude mcp add --transport http boggart http://localhost:8765/mcp
 ```
 
-Other clients that support Streamable HTTP servers take the same URL. The tools are `boggart_status`, `boggart_set_mode`, `boggart_reset`, `boggart_list_calls`, `boggart_get_call`, `boggart_wait_for_call`, `boggart_list_rules`, `boggart_put_rule`, `boggart_set_rule_enabled`, `boggart_delete_rule`, `boggart_import_rules`, `boggart_get_storage`, `boggart_put_value` and `boggart_delete_value`. The server keeps no session, so it keeps working after the app restarts as long as the forward is in place. Run `adb forward` again after reconnecting the device.
+Other clients that support Streamable HTTP servers take the same URL. The tools are `boggart_status`, `boggart_set_mode`, `boggart_set_delay`, `boggart_reset`, `boggart_restart_app`, `boggart_list_calls`, `boggart_get_call`, `boggart_wait_for_call`, `boggart_list_rules`, `boggart_put_rule`, `boggart_set_rule_enabled`, `boggart_delete_rule`, `boggart_import_rules`, `boggart_get_storage`, `boggart_put_value` and `boggart_delete_value`. The server keeps no session, so it keeps working after the app restarts as long as the forward is in place. Run `adb forward` again after reconnecting the device.
 
 **Choosing between curl and MCP.** Agents that can run shell commands (such as Claude Code) and test scripts can use every feature with the curl commands above. MCP is useful in clients without a shell, or when you want inputs checked against the rule schema. The tool definitions, rule schema included, come to about 21 KB, and depending on the client they may stay in the session's context throughout.
 

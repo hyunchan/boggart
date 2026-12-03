@@ -128,6 +128,9 @@ internal interface BoggartStore {
 
     /** Boggart가 바꾼 값을 모든 저장 방식에서 원래대로. 되돌린 키 수. */
     suspend fun restoreAllStorage(): Int
+
+    /** 앱을 다시 시작한다. 프로세스가 죽으므로 돌아오지 않는 것으로 본다. */
+    fun restartApp()
 }
 
 /** [rules] 중 순차 응답 규칙의 다음 단계. id가 겹치면 엔진이 먼저 보는 규칙을 따른다. */
@@ -222,6 +225,10 @@ internal object GlobalBoggartStore : BoggartStore {
     override suspend fun restoreValue(kind: String, file: String, key: String) = outliving { editor(kind).restore(file, key) }.let { }
 
     override suspend fun restoreAllStorage(): Int = outliving { storage.values.sumOf { it.restore().size } }
+
+    override fun restartApp() {
+        BoggartAndroid.restartApp()
+    }
 
     private fun editor(kind: String): StorageEditor = checkNotNull(storage[kind]) { "$kind is turned off" }
 

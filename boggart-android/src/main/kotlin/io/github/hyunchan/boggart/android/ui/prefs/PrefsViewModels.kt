@@ -38,6 +38,9 @@ internal sealed interface StorageIntent {
 
     /** Boggart가 바꾼 값을 모두 원래대로(리디큘러스). */
     data object RestoreAll : StorageIntent
+
+    /** 앱을 다시 시작해 시작할 때만 읽는 값을 반영한다. */
+    data object RestartApp : StorageIntent
 }
 
 /** 저장소 탭. 저장 방식별 파일 목록이다. 값은 흐름이 아니라 파일이라, 화면이 보일 때와 편집 뒤에 다시 읽는다. */
@@ -51,6 +54,7 @@ internal class StorageViewModel(private val store: BoggartStore) : ViewModel() {
     fun onIntent(intent: StorageIntent) {
         when (intent) {
             StorageIntent.Refresh -> viewModelScope.launch { load() }
+            StorageIntent.RestartApp -> store.restartApp()
             StorageIntent.RestoreAll -> viewModelScope.launch {
                 try {
                     store.restoreAllStorage()
@@ -115,6 +119,7 @@ internal sealed interface PrefsFileIntent {
     data class Add(val key: String, val value: PrefValue) : PrefsFileIntent
     data class Restore(val key: String) : PrefsFileIntent
     data object Clear : PrefsFileIntent
+    data object RestartApp : PrefsFileIntent
 }
 
 /** 저장된 파일 하나(SharedPreferences 파일 또는 등록한 DataStore)의 키와 편집. 쓰기는 앱에 바로 반영되므로 저장 단계가 따로 없다. */
@@ -154,6 +159,7 @@ internal class PrefsFileViewModel(private val kind: String, private val name: St
                     message(R.string.boggart_prefs_restored)
                 }
             }
+            PrefsFileIntent.RestartApp -> store.restartApp()
             PrefsFileIntent.Clear -> viewModelScope.launch {
                 guarded {
                     store.clearFile(kind, name)

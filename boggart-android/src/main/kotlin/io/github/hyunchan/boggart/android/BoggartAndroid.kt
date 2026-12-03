@@ -270,6 +270,11 @@ public object BoggartAndroid {
         }
     }
 
+    /** 앱을 바로 다시 시작한다. Boggart 화면의 버튼이 부르므로 앱은 화면에 보인다. 설치 전이면 아무것도 하지 않는다. */
+    internal fun restartApp() {
+        installedApp?.let(AppRestart::restart)
+    }
+
     /** 켜진 저장 방식 → 편집기. 원격 제어가 요청마다 부른다. */
     internal fun storageEditors(): Map<String, StorageEditor> = buildMap {
         prefsEditor?.let { put(StorageKind.SHARED_PREFERENCES, it) }
