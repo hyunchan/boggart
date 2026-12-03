@@ -22,12 +22,13 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
 /**
- * UI 없이 Boggart를 다루는 명령 처리기. 호출 확인, 규칙 추가·수정·삭제·켜고 끄기, 프리셋 토글, 모드 변경을 JSON으로 주고받는다.
+ * UI 없이 Boggart를 다루는 명령 처리기. 호출 확인, 규칙 추가·수정·삭제·켜고 끄기, 프리셋 토글, 모드·지연 변경을 JSON으로 주고받는다.
  *
  * 전송 방식과 무관하다. 안드로이드 모듈이 이것을 `adb forward`로 닿는 로컬 소켓 HTTP 서버로 노출한다.
  * 명령은 [commands] 표 하나에서 정의되고, 도움말(`GET /`)도 이 표로 만든다.
@@ -69,7 +70,7 @@ public class BoggartControl(
             "status",
             "GET",
             "/status",
-            "Mode, rule counts per source, and the id of the latest captured call (use it as 'since').",
+            "Mode, network delay, rule counts per source, and the id of the latest captured call (use it as 'since').",
             tool = ControlTool("boggart_status"),
         ) { status() },
         ControlCommand("mode.get", "GET", "/mode", "Current mode.") { modeJson() },
@@ -86,12 +87,33 @@ public class BoggartControl(
                 requiredBody = listOf("mode"),
             ),
         ) { setMode(it) },
+        ControlCommand("delay.get", "GET", "/delay", "Current delay added to every call, in ms.") { delayJson() },
+        ControlCommand(
+            "delay.set",
+            "PUT",
+            "/delay",
+            "Make the network slow: add this delay to every call (on top of a rule's own delay), to check loading states. " +
+                "Applies in active and offline modes. 0 turns it off; reset also turns it off.",
+            body = """{"delayMs": 0..${BoggartEngine.MAX_DELAY_MS}}""",
+            tool = ControlTool(
+                "boggart_set_delay",
+                bodyProperties = mapOf(
+                    "delayMs" to buildJsonObject {
+                        put("type", "integer")
+                        put("minimum", 0)
+                        put("maximum", BoggartEngine.MAX_DELAY_MS)
+                        put("description", "Delay added to every call, in ms. 0 turns it off.")
+                    },
+                ),
+                requiredBody = listOf("delayMs"),
+            ),
+        ) { setDelay(it) },
         ControlCommand(
             "reset",
             "POST",
             "/reset",
             "Start a clean test: remove every temporary rule, clear captured calls, restart every sequence rule, " +
-                "put back every SharedPreferences value Boggart changed and set the mode to active. Saved rules and preset toggles stay.",
+                "put back every stored value Boggart changed, turn off the network delay and set the mode to active. Saved rules and preset toggles stay.",
             tool = ControlTool("boggart_reset"),
         ) { reset() },
         ControlCommand(
@@ -367,6 +389,7 @@ public class BoggartControl(
     private fun status() = buildJsonObject {
         put("version", Boggart.VERSION)
         put("mode", modeName(engine.mode))
+        put("delayMs", engine.delayMs)
         put("rulesReady", engine.repository.isReady)
         val all = sources()
         putJsonObject("rules") {
@@ -399,11 +422,24 @@ public class BoggartControl(
         return modeJson()
     }
 
+    private fun delayJson() = buildJsonObject { put("delayMs", engine.delayMs) }
+
+    private fun setDelay(call: ControlCall): JsonObject {
+        val body = call.jsonBody()
+        requireOnlyKeys(body, "delayMs")
+        val value = (body["delayMs"] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull
+            ?: throw badRequest("Body needs an integer 'delayMs'.")
+        if (value !in 0..BoggartEngine.MAX_DELAY_MS) throw badRequest("'delayMs' must be between 0 and ${BoggartEngine.MAX_DELAY_MS}.")
+        engine.delayMs = value
+        return delayJson()
+    }
+
     private suspend fun reset(): JsonObject {
         temporaryRules.clear()
         log.clear()
         engine.resetSequences()
         engine.mode = Mode.Active
+        engine.delayMs = 0
         val editors = storage().values
         val restored = if (editors.isEmpty()) null else editors.sumOf { it.restore().size }
         return JsonObject(status() + ("storageRestored" to (restored?.let(::JsonPrimitive) ?: JsonNull)))

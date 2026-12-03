@@ -5,6 +5,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -267,6 +268,37 @@ class BoggartEngineTest {
         addRule(Override.Replace(body = "{}"))
         assertIs<Decision.Respond>(engine.beforeRequest(request))
         assertNull(assertIs<Decision.Proceed>(engine.beforeRequest(BoggartRequest("GET", "https://api.example.com/posts"))).rule)
+    }
+
+    @Test
+    fun `network delay is added to every call in active mode`() = runTest {
+        engine.delayMs = 1000
+        assertEquals(1000, engine.beforeRequest(BoggartRequest("GET", "https://api.example.com/posts")).delayMs)
+        addRule(Override.Replace(status = 500, delayMs = 300))
+        assertEquals(1300, assertIs<Decision.Respond>(engine.beforeRequest(request)).delayMs)
+        addRule(Override.Fail(FailKind.Timeout, delayMs = 200))
+        assertEquals(1200, assertIs<Decision.Fail>(engine.beforeRequest(request)).delayMs)
+        addRule(patch("""{"name":"Boggart"}""", delayMs = 10))
+        assertEquals(1010, assertIs<Decision.Proceed>(engine.beforeRequest(request)).delayMs)
+    }
+
+    @Test
+    fun `network delay applies offline but not when paused or off`() = runTest {
+        engine.delayMs = 500
+        engine.mode = Mode.Offline
+        assertEquals(500, assertIs<Decision.Fail>(engine.beforeRequest(request)).delayMs)
+        engine.mode = Mode.Paused
+        assertEquals(0, assertIs<Decision.Proceed>(engine.beforeRequest(request)).delayMs)
+        engine.mode = Mode.Off
+        assertSame(Decision.Bypass, engine.beforeRequest(request))
+    }
+
+    @Test
+    fun `network delay is bounded`() {
+        assertFailsWith<IllegalArgumentException> { engine.delayMs = -1 }
+        assertFailsWith<IllegalArgumentException> { engine.delayMs = BoggartEngine.MAX_DELAY_MS + 1 }
+        engine.delayMs = BoggartEngine.MAX_DELAY_MS
+        assertEquals(BoggartEngine.MAX_DELAY_MS, engine.delayFlow.value)
     }
 
     @Test

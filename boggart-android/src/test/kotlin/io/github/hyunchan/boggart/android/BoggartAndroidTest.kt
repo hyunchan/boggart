@@ -37,7 +37,18 @@ class BoggartAndroidTest {
             ruleSources.clear()
             bodyFileResolver = null
             mode = Mode.Active
+            delayMs = 0
         }
+    }
+
+    @Test
+    fun `install sets the network delay and a later install without it keeps it`() = runTest {
+        install { delayMs = 1500 }
+        assertEquals(1500, Boggart.delayMs)
+        install()
+        assertEquals(1500, Boggart.delayMs)
+        install { delayMs = 0 }
+        assertEquals(0, Boggart.delayMs)
     }
 
     @Test

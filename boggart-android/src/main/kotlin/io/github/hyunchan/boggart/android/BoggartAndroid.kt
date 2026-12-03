@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Context
 import android.util.Log
 import io.github.hyunchan.boggart.Boggart
+import io.github.hyunchan.boggart.BoggartEngine
 import io.github.hyunchan.boggart.Mode
 import io.github.hyunchan.boggart.Rule
 import io.github.hyunchan.boggart.android.control.ControlServer
@@ -73,6 +74,12 @@ public object BoggartAndroid {
 
         /** null이면 현재 모드를 유지한다. */
         public var mode: Mode? = null
+
+        /**
+         * 모든 호출에 더하는 지연(ms). 느린 네트워크를 흉내 내 로딩 화면을 확인할 때 쓴다. 규칙 적용·오프라인 모드에서만 걸린다.
+         * 0~60000. 범위를 넘으면 가까운 끝값으로 맞추고 로그로 알린다. null이면 현재 지연을 유지한다(기본은 0, 끔).
+         */
+        public var delayMs: Long? = null
 
         /** false면 화면 위 버블을 띄우지 않는다. 시스템 오버레이 권한은 쓰지 않는다. */
         public var overlay: Boolean = true
@@ -296,6 +303,11 @@ public object BoggartAndroid {
                 savedRules?.let(::ruleSource)
                 bodyFileResolver = PresetBodyFileResolver(openAsset, config.assetsDir)
                 config.mode?.let { mode = it }
+                config.delayMs?.let { value ->
+                    delayMs = value.coerceIn(0, BoggartEngine.MAX_DELAY_MS).also {
+                        if (it != value) Log.w(TAG, "delayMs must be 0..${BoggartEngine.MAX_DELAY_MS} ms; using $it")
+                    }
+                }
             }
             val loading = listOfNotNull(
                 presetRules?.let { source -> scope.async { source.load() } },

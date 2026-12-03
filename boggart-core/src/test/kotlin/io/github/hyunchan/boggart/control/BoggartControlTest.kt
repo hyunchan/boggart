@@ -245,6 +245,19 @@ class BoggartControlTest {
     }
 
     @Test
+    fun `delay set shows in status and reset turns it off`() = runTest {
+        assertEquals(0, ok("GET", "/delay").getValue("delayMs").jsonPrimitive.long)
+        assertEquals(3000, ok("PUT", "/delay", """{"delayMs":3000}""").getValue("delayMs").jsonPrimitive.long)
+        assertEquals(3000, engine.delayMs)
+        assertEquals(3000, ok("GET", "/status").getValue("delayMs").jsonPrimitive.long)
+        listOf("""{"delayMs":-1}""", """{"delayMs":60001}""", """{"delayMs":"3000"}""", """{"delayMs":1.5}""", """{}""", """{"delayMs":1,"x":1}""")
+            .forEach { assertEquals("BAD_REQUEST", call("PUT", "/delay", it).body.errorCode(), it) }
+        assertEquals(3000, engine.delayMs)
+        assertEquals(0, ok("POST", "/reset").getValue("delayMs").jsonPrimitive.long)
+        assertEquals(0, engine.delayMs)
+    }
+
+    @Test
     fun `clear rules empties one editable source`() = runTest {
         ok("PUT", "/rules/s?target=saved", """{"override":{"type":"replace"}}""")
         assertEquals(1, ok("DELETE", "/rules?source=saved").getValue("removed").jsonPrimitive.int)

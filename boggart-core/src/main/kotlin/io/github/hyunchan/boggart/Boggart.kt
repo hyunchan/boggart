@@ -20,10 +20,18 @@ public object Boggart {
             engine.mode = value
         }
 
+    /** 모든 호출에 더하는 지연(ms). [BoggartEngine.delayMs]. */
+    public var delayMs: Long
+        get() = engine.delayMs
+        set(value) {
+            engine.delayMs = value
+        }
+
     /** 현재 설정에서 시작해 [block]이 바꾼 항목만 반영한다. */
     public fun configure(block: BoggartConfig.() -> Unit) {
         val config = BoggartConfig(
             mode = engine.mode,
+            delayMs = engine.delayMs,
             validator = engine.validator,
             onInvalidPatch = engine.onInvalidPatch,
             bodyFileResolver = engine.bodyFileResolver,
@@ -31,6 +39,7 @@ public object Boggart {
             ruleSources = engine.repository.sources.value.filterNot { it === temporaryRules }.toMutableList(),
         ).apply(block)
         engine.mode = config.mode
+        engine.delayMs = config.delayMs
         engine.validator = config.validator
         engine.onInvalidPatch = config.onInvalidPatch
         engine.bodyFileResolver = config.bodyFileResolver
@@ -51,6 +60,8 @@ public object Boggart {
 /** [Boggart.configure] DSL. */
 public class BoggartConfig internal constructor(
     public var mode: Mode,
+    /** 모든 호출에 더하는 지연(ms, 0~[BoggartEngine.MAX_DELAY_MS]). [BoggartEngine.delayMs]. */
+    public var delayMs: Long,
     public var validator: BodyValidator,
     public var onInvalidPatch: OnInvalidPatch,
     public var bodyFileResolver: BodyFileResolver?,

@@ -180,6 +180,7 @@ public class BoggartMcp(private val control: BoggartControl) {
             A sequence override answers successive matching calls with its steps in turn (for example 500, then 200, to test a retry);
             each captured call shows which step answered it. A step can be {times, override} to repeat it.
             A chance override applies its override to some calls only (for example 30% timeouts); the rest reach the server.
+            boggart_set_delay makes every call slower (for example 3000 ms) to check loading states; 0 or boggart_reset turns it off.
             Call boggart_reset between tests. Temporary rules disappear on reset or app restart; use target = saved to keep one.
             boggart_get_storage, boggart_put_value and boggart_delete_value read and change what the app saved
             (kind: sharedPreferences or dataStore); boggart_reset puts the changed values back.

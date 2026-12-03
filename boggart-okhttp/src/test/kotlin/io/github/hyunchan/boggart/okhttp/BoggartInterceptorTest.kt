@@ -139,6 +139,17 @@ class BoggartInterceptorTest {
     }
 
     @Test
+    fun `network delay slows a call without a rule`() {
+        engine.delayMs = 300
+        server.enqueue(json("{}"))
+        val start = System.nanoTime()
+        get().use { assertEquals("{}", it.body.string()) }
+        val elapsedMs = (System.nanoTime() - start) / 1_000_000
+        assertTrue(elapsedMs >= 300, "elapsed $elapsedMs ms")
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
     fun `canceled call during delay fails`() {
         addRule(Override.Replace(body = "{}", delayMs = 300))
         val call = client().newCall(Request.Builder().url(server.url("/users/1")).build())

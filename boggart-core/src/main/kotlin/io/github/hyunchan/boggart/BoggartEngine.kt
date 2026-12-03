@@ -114,7 +114,36 @@ public class BoggartEngine(
             modeState.value = value
         }
 
+    private val delayState = MutableStateFlow(0L)
+
+    public val delayFlow: StateFlow<Long> = delayState.asStateFlow()
+
+    /**
+     * 모든 호출에 더하는 지연(ms, 0~[MAX_DELAY_MS]). 느린 네트워크를 흉내 내 로딩 화면을 확인할 때 쓴다.
+     * [Mode.Active]·[Mode.Offline]에서만 걸리고, 규칙의 지연이 있으면 그 위에 더한다. 0이면 끈다.
+     */
+    public var delayMs: Long
+        get() = delayState.value
+        set(value) {
+            require(value in 0..MAX_DELAY_MS) { "delayMs must be between 0 and $MAX_DELAY_MS" }
+            delayState.value = value
+        }
+
     public suspend fun beforeRequest(request: BoggartRequest): Decision {
+        // 판정과 전체 지연이 같은 모드를 보도록 한 번만 읽는다.
+        val mode = mode
+        val decision = decide(request, mode)
+        val extra = delayState.value
+        if (extra == 0L || (mode != Mode.Active && mode != Mode.Offline)) return decision
+        return when (decision) {
+            Decision.Bypass -> decision
+            is Decision.Proceed -> decision.copy(delayMs = decision.delayMs + extra)
+            is Decision.Respond -> decision.copy(delayMs = decision.delayMs + extra)
+            is Decision.Fail -> decision.copy(delayMs = decision.delayMs + extra)
+        }
+    }
+
+    private suspend fun decide(request: BoggartRequest, mode: Mode): Decision {
         val startedAt = clock()
         when (mode) {
             Mode.Off -> return Decision.Bypass
@@ -326,14 +355,17 @@ public class BoggartEngine(
         )
     }
 
-    private companion object {
-        const val CONTENT_LENGTH = "Content-Length"
-        const val PERCENT = 100
+    public companion object {
+        /** [delayMs]의 상한. 실수로 큰 값을 넣어 앱이 멈춘 것처럼 보이지 않게 1분으로 막는다. */
+        public const val MAX_DELAY_MS: Long = 60_000
+
+        private const val CONTENT_LENGTH = "Content-Length"
+        private const val PERCENT = 100
 
         /** 오프라인 모드에서 규칙이 없어 막은 호출의 교환 기록 문구. */
-        const val OFFLINE_ERROR = "Offline mode: no rule for this call"
+        private const val OFFLINE_ERROR = "Offline mode: no rule for this call"
 
         /** 규칙 로딩을 기다리는 최대 시간. 보통 몇 ms면 끝나고, 디스크가 느릴 때 요청을 오래 붙잡지 않도록 상한을 둔다. */
-        const val RULES_READY_TIMEOUT_MS = 500L
+        private const val RULES_READY_TIMEOUT_MS = 500L
     }
 }

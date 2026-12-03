@@ -140,6 +140,16 @@ class BoggartHttpClientEngineTest {
     }
 
     @Test
+    fun `network delay slows a call without a rule`() = runBlocking {
+        engine.delayMs = 300
+        val start = System.nanoTime()
+        assertEquals("{}", client().get(url).bodyAsText())
+        val elapsedMs = (System.nanoTime() - start) / 1_000_000
+        assertTrue(elapsedMs >= 300, "elapsed $elapsedMs ms")
+        assertEquals(Provenance.Original, log.exchanges.value.single().provenance)
+    }
+
+    @Test
     fun `mode off passes through without recording`() = runBlocking {
         addRule(Override.Fail(FailKind.Timeout))
         engine.mode = Mode.Off

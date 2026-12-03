@@ -18,6 +18,7 @@ public object BoggartAndroid {
         public var loadAssets: Boolean = true
         public var persistence: Boolean = true
         public var mode: Mode? = null
+        public var delayMs: Long? = null
         public var overlay: Boolean = true
         public var overlayWindowMs: Long = 2_000
         public var overlayFilter: (Activity) -> Boolean = { true }
