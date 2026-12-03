@@ -39,6 +39,7 @@ import kotlinx.serialization.json.putJsonObject
  * @param storage 저장 방식([StorageKind]) → 그 저장소를 고치고 되돌리는 편집기. 켜진 방식만 담는다.
  * @param restartApp 앱을 다시 시작하도록 예약한다. 응답이 나간 뒤에 다시 시작해야 하므로 바로 돌아온다.
  *   앱이 화면에 보이지 않아 다시 띄울 수 없으면 false. 다시 시작을 지원하지 않는 플랫폼이면 null.
+ * @param storagePresets 빌드에 넣은 저장소 프리셋([StoragePresetsJson]). 형식이 틀리면 [IllegalArgumentException]을 던진다.
  */
 public class BoggartControl(
     private val engine: BoggartEngine = Boggart.engine,
@@ -48,6 +49,7 @@ public class BoggartControl(
     private val info: () -> Map<String, String> = { emptyMap() },
     private val storage: () -> Map<String, StorageEditor> = { emptyMap() },
     private val restartApp: (() -> Boolean)? = null,
+    private val storagePresets: suspend () -> List<StoragePreset> = { emptyList() },
 ) {
     private val log get() = engine.exchangeLog
 
@@ -271,7 +273,7 @@ public class BoggartControl(
             "/storage",
             "Every file the app saved, per storage kind (sharedPreferences, dataStore), with each value and its type, and 'changes': " +
                 "the keys Boggart changed with their values before the change. Files written with EncryptedSharedPreferences are marked " +
-                "'encrypted' and can't be changed.",
+                "'encrypted' and can't be changed. 'presets' lists the storage presets shipped with the build (apply one by id).",
             tool = ControlTool("boggart_get_storage"),
         ) { listStorage() },
         ControlCommand("storage.get", "GET", "/storage/{kind}/{file}", "One saved file.", params = listOf(KIND_PARAM, FILE_PARAM)) { getFile(it) },
@@ -316,6 +318,16 @@ public class BoggartControl(
             "Remove every key in one saved file.",
             params = listOf(KIND_PARAM, FILE_PARAM),
         ) { clearFile(it) },
+        ControlCommand(
+            "storage.preset",
+            "POST",
+            "/storage/presets/{id}",
+            "Apply a storage preset from GET /storage: write its values at once to put the app into a prepared state. Nothing is " +
+                "written if any value can't be (409 with the reasons). Restore puts the values back. A value the app read only at " +
+                "startup takes effect after an app restart.",
+            params = listOf(ControlParam("id", "path", "Preset id.", required = true)),
+            tool = ControlTool("boggart_apply_storage_preset"),
+        ) { applyPreset(it) },
     )
 
     /** [request]를 처리한다. 실패도 예외가 아니라 오류 응답으로 돌려준다. */
@@ -696,6 +708,32 @@ public class BoggartControl(
                 ),
             )
             put("changes", JsonArray(editors.flatMap { (kind, editor) -> editor.changes().map { it.toJson(kind) } }))
+            try {
+                put("presets", JsonArray(storagePresets().map { it.summaryJson() }))
+            } catch (e: IllegalArgumentException) {
+                put("presets", JsonArray(emptyList()))
+                put("presetsError", e.message.orEmpty())
+            }
+        }
+    }
+
+    private suspend fun applyPreset(call: ControlCall): JsonObject {
+        val id = call.pathParams.getValue("id")
+        val presets = try {
+            storagePresets()
+        } catch (e: IllegalArgumentException) {
+            throw ControlException(409, "INVALID_PRESETS", e.message.orEmpty())
+        }
+        val preset = presets.firstOrNull { it.id == id }
+            ?: throw ControlException(404, "PRESET_NOT_FOUND", "No storage preset '$id'. GET /storage lists them.")
+        val applied = try {
+            preset.applyTo(storage())
+        } catch (e: StoragePresetException) {
+            throw ControlException(409, "PRESET_NOT_APPLIED", e.message.orEmpty())
+        }
+        return buildJsonObject {
+            put("preset", id)
+            put("applied", JsonArray(applied.map { it.toJson() }))
         }
     }
 

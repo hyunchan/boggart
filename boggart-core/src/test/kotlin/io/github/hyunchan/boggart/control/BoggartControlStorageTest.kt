@@ -55,6 +55,7 @@ class BoggartControlStorageTest {
     private var journal: String? = null
     private var editor = newEditor()
     private val temporary = TemporaryRuleSource()
+    private var presetsText: String? = null
     private val control = BoggartControl(
         BoggartEngine(RuleRepository(listOf(temporary))),
         temporary,
@@ -64,6 +65,7 @@ class BoggartControlStorageTest {
                 if (dataStoreRegistered) put(StorageKind.DATA_STORE, dataStoreEditor)
             }
         },
+        storagePresets = { presetsText?.let(StoragePresetsJson::parse).orEmpty() },
     )
 
     /** 앱을 다시 시작한 것처럼 기록 파일에서 새로 읽는 편집기. */
@@ -350,5 +352,44 @@ class BoggartControlStorageTest {
         assertEquals(listOf("b"), after.restore().map { it.file })
         assertEquals(PrefValue.IntValue(2), b["y"])
         assertEquals(null, journal)
+    }
+
+    @Test
+    fun `presets are listed with storage and applied by id`() = runTest {
+        presetsText = """{"version":1,"presets":[{"id":"fresh","name":"Fresh","description":"First launch",
+            "values":{"sharedPreferences":{"settings":{"launches":{"type":"int","value":0},"name":null}}}}]}"""
+        val listed = ok("GET", "/storage")
+        assertEquals(
+            """[{"id":"fresh","name":"Fresh","description":"First launch","count":2}]""",
+            listed.getValue("presets").toString(),
+        )
+        assertFalse("presetsError" in listed)
+
+        val applied = ok("POST", "/storage/presets/fresh")
+        assertEquals("fresh", applied.getValue("preset").jsonPrimitive.content)
+        assertEquals(
+            """[{"kind":"sharedPreferences","file":"settings","key":"launches","previous":{"type":"int","value":3},"value":{"type":"int","value":0}},""" +
+                """{"kind":"sharedPreferences","file":"settings","key":"name","previous":{"type":"string","value":"Ann"},"value":null}]""",
+            applied.getValue("applied").toString(),
+        )
+        assertEquals(2, ok("GET", "/storage").getValue("changes").jsonArray.size)
+        ok("POST", "/storage/restore")
+        assertEquals(PrefValue.IntValue(3), prefs.files.getValue("settings")["launches"])
+    }
+
+    @Test
+    fun `preset errors`() = runTest {
+        assertEquals("[]", ok("GET", "/storage").getValue("presets").toString())
+        assertEquals("PRESET_NOT_FOUND", failure(404, "POST", "/storage/presets/nope"))
+
+        presetsText = """{"version":1,"presets":[{"id":"typed","values":{"sharedPreferences":{"settings":{"launches":{"type":"string","value":"0"}}}}}]}"""
+        assertEquals("PRESET_NOT_APPLIED", failure(409, "POST", "/storage/presets/typed"))
+        assertEquals(PrefValue.IntValue(3), prefs.files.getValue("settings")["launches"])
+
+        presetsText = """{"version":2,"presets":[]}"""
+        val listed = ok("GET", "/storage")
+        assertEquals("[]", listed.getValue("presets").toString())
+        assertTrue("version" in listed.getValue("presetsError").jsonPrimitive.content)
+        assertEquals("INVALID_PRESETS", failure(409, "POST", "/storage/presets/typed"))
     }
 }

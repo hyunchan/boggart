@@ -184,6 +184,7 @@ public class BoggartMcp(private val control: BoggartControl) {
             Call boggart_reset between tests. Temporary rules disappear on reset or app restart; use target = saved to keep one.
             boggart_get_storage, boggart_put_value and boggart_delete_value read and change what the app saved
             (kind: sharedPreferences or dataStore); boggart_reset puts the changed values back.
+            boggart_apply_storage_preset writes a prepared set of values listed under presets in boggart_get_storage.
             A value the app reads only at startup takes effect after the app restarts: call boggart_restart_app (the app must be on screen),
             then boggart_status until it answers again. Restarting clears temporary rules, captured calls, the mode and the delay.
         """.trimIndent()
