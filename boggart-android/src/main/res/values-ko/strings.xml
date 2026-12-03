@@ -324,4 +324,5 @@
     <string name="boggart_delay_sheet_desc">모든 호출이 이만큼 더 기다립니다. 규칙에 지연이 있으면 그 위에 더합니다. 로딩 화면을 확인할 때 씁니다.</string>
     <string name="boggart_delay_value_s">%1$s초</string>
     <string name="boggart_delay_banner">느린 네트워크: 모든 호출이 %1$s초 더 기다립니다.</string>
+    <string name="boggart_prefs_unavailable_notice">이 파일은 아직 열리지 않았습니다. 앱이 처음 읽어야 Boggart가 볼 수 있으니, 이 값을 쓰는 앱 화면을 연 뒤 돌아오세요.</string>
 </resources>

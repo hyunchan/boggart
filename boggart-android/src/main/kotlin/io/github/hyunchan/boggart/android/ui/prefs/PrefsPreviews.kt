@@ -76,3 +76,15 @@ private fun PrefsFileEncryptedPreview() {
         )
     }
 }
+
+@Preview(name = "DataStore 키 · 라이트 · 아직 열리지 않음", widthDp = 360, heightDp = 360)
+@Composable
+private fun PrefsFileUnavailablePreview() {
+    BoggartTheme {
+        PrefsFileContent(
+            PrefsFileState(kind = StorageKind.DATA_STORE, name = "userPrefs", loading = false, unavailable = true),
+            onBack = {},
+            onIntent = {},
+        )
+    }
+}

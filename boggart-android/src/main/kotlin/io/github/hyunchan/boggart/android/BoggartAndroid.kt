@@ -170,7 +170,7 @@ public object BoggartAndroid {
     /** 다른 Boggart 모듈이 등록한 저장소(DataStore 등). 설치와 무관하게 앱 수명 동안 유지한다. */
     private val extraBackends = ConcurrentHashMap<String, StorageBackend>()
 
-    /** [extraBackends]의 편집기. 설치마다 새로 만들어 그 설치의 설정(persistence)을 따른다. */
+    /** [extraBackends]의 편집기. 처음 쓸 때 만들고, 다시 설치해도 저장 설정이 같으면 이어 쓴다([keepsStorageEditors]). */
     private val extraEditors = ConcurrentHashMap<String, StorageEditor>()
 
     @Volatile
@@ -217,12 +217,15 @@ public object BoggartAndroid {
             config = config,
         )
         synchronized(this) {
+            // 편집기는 되돌릴 원래 값의 기록을 들고 있다. persistence = false면 그 기록이 메모리에만 있어,
+            // 설정이 그대로인데 새로 만들면 configure를 다시 부르는 것만으로 되돌릴 수단을 잃는다.
+            val keep = keepsStorageEditors(storageEnabled, storagePersistence, config.preferences, config.persistence)
             prefsEditor = (app as? Application)?.takeIf { config.preferences }?.let {
-                createEditor(it, SharedPreferencesStore(it), PREFS_JOURNAL_FILE, config.persistence)
+                prefsEditor?.takeIf { keep } ?: createEditor(it, SharedPreferencesStore(it), PREFS_JOURNAL_FILE, config.persistence)
             }
             storageEnabled = config.preferences
             storagePersistence = config.persistence
-            extraEditors.clear()
+            if (!keep) extraEditors.clear()
             overlayController?.stop()
             overlayController = (app as? Application)?.takeIf { config.overlay }?.let {
                 OverlayController(it, config.overlayWindowMs, config.overlayFilter, overlayPlacement(config)).apply { start() }
@@ -248,6 +251,13 @@ public object BoggartAndroid {
             }
         }
     }
+
+    /**
+     * 다시 설치할 때 저장소 편집기를 이어 쓸지. 켜진 채로 저장 설정([Config.persistence])이 같을 때만 이어 쓴다.
+     * 저장 설정이 바뀌면 기록을 둘 곳(파일·메모리)이 달라지므로 새로 만든다.
+     */
+    internal fun keepsStorageEditors(wasEnabled: Boolean, wasPersistent: Boolean, enabled: Boolean, persistent: Boolean): Boolean =
+        wasEnabled && enabled && wasPersistent == persistent
 
     private fun journalFile(kind: String) = if (kind == StorageKind.DATA_STORE) DATA_STORE_JOURNAL_FILE else "$kind-originals.json"
 

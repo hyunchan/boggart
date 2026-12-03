@@ -99,7 +99,7 @@ internal class FakeBoggartStore(exchanges: List<Exchange> = emptyList()) : Bogga
     var prefsEnabled = true
     var dataStoreRegistered = false
     private val prefsEditor = StorageEditor(memoryBackend(prefsFiles))
-    private val dataStoreEditor = StorageEditor(memoryBackend(dataStoreFiles))
+    private val dataStoreEditor = StorageEditor(memoryBackend(dataStoreFiles, registeredOnly = true))
 
     override val storage: Map<String, StorageEditor>
         get() = buildMap {
@@ -117,10 +117,14 @@ internal class FakeBoggartStore(exchanges: List<Exchange> = emptyList()) : Bogga
 
     override suspend fun restoreAllStorage(): Int = storage.values.sumOf { it.restore().size }
 
-    private fun memoryBackend(files: MutableMap<String, MutableMap<String, PrefValue>>) = object : StorageBackend {
+    /** [registeredOnly]면 실제 DataStore 백엔드처럼 없는 파일을 IllegalArgumentException으로 거절한다. */
+    private fun memoryBackend(files: MutableMap<String, MutableMap<String, PrefValue>>, registeredOnly: Boolean = false) = object : StorageBackend {
         override suspend fun files(): List<String> = files.keys.sorted()
 
-        override suspend fun read(file: String): Map<String, PrefValue> = files[file].orEmpty().toMap()
+        override suspend fun read(file: String): Map<String, PrefValue> {
+            require(!registeredOnly || file in files) { "DataStore '$file' isn't registered" }
+            return files[file].orEmpty().toMap()
+        }
 
         override suspend fun write(file: String, key: String, value: PrefValue?) {
             val values = files.getOrPut(file) { mutableMapOf() }

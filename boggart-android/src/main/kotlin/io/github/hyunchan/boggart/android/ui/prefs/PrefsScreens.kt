@@ -202,7 +202,7 @@ internal fun PrefsFileContent(
                 title = { Text(state.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { BackButton(onBack) },
                 actions = {
-                    if (!state.encrypted) FileMenu(canClear = presentCount > 0, onAdd = { adding = true }, onClear = { confirmClear = true })
+                    if (!state.encrypted && !state.unavailable) FileMenu(canClear = presentCount > 0, onAdd = { adding = true }, onClear = { confirmClear = true })
                 },
             )
         },
@@ -210,6 +210,10 @@ internal fun PrefsFileContent(
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             if (state.encrypted) Notice(stringResource(R.string.boggart_prefs_encrypted_notice))
+            if (state.unavailable) {
+                Notice(stringResource(R.string.boggart_prefs_unavailable_notice))
+                return@Column
+            }
             if (!state.loading && state.entries.isEmpty()) {
                 EmptyMessage(stringResource(R.string.boggart_prefs_file_empty))
                 return@Column

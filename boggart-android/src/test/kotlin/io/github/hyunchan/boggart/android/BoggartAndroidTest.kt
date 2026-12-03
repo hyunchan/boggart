@@ -14,6 +14,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -39,6 +40,15 @@ class BoggartAndroidTest {
             mode = Mode.Active
             delayMs = 0
         }
+    }
+
+    @Test
+    fun `storage editors are kept across installs only while storage settings stay the same`() {
+        assertTrue(BoggartAndroid.keepsStorageEditors(wasEnabled = true, wasPersistent = false, enabled = true, persistent = false))
+        assertTrue(BoggartAndroid.keepsStorageEditors(wasEnabled = true, wasPersistent = true, enabled = true, persistent = true))
+        assertFalse(BoggartAndroid.keepsStorageEditors(wasEnabled = true, wasPersistent = false, enabled = true, persistent = true))
+        assertFalse(BoggartAndroid.keepsStorageEditors(wasEnabled = false, wasPersistent = true, enabled = true, persistent = true))
+        assertFalse(BoggartAndroid.keepsStorageEditors(wasEnabled = true, wasPersistent = true, enabled = false, persistent = true))
     }
 
     @Test

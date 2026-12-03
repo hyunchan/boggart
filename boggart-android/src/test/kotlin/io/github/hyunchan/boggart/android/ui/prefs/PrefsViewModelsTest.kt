@@ -155,4 +155,23 @@ class PrefsViewModelsTest {
         list.effects.first()
         assertEquals(PrefValue.DoubleValue(0.5), store.dataStoreFiles.getValue("userPrefs")["ratio"])
     }
+
+    @Test
+    fun `unregistered data store file is unavailable until the app opens it`() = runTest {
+        val vm = PrefsFileViewModel(StorageKind.DATA_STORE, "userPrefs", store)
+        vm.onIntent(PrefsFileIntent.Refresh)
+        assertTrue(vm.state.value.unavailable)
+        assertFalse(vm.state.value.loading)
+
+        // 앱이 다른 DataStore만 연 상태: 이 파일은 여전히 열 수 없다.
+        store.dataStoreRegistered = true
+        store.dataStoreFiles["session"] = mutableMapOf()
+        vm.onIntent(PrefsFileIntent.Refresh)
+        assertTrue(vm.state.value.unavailable)
+
+        store.dataStoreFiles["userPrefs"] = mutableMapOf("show_ids" to PrefValue.BooleanValue(true))
+        vm.onIntent(PrefsFileIntent.Refresh)
+        assertFalse(vm.state.value.unavailable)
+        assertEquals(listOf("show_ids"), vm.state.value.entries.map { it.key })
+    }
 }

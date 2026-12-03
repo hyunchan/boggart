@@ -101,6 +101,11 @@ internal data class PrefsFileState(
     val loading: Boolean = true,
     val encrypted: Boolean = false,
     val entries: List<PrefEntry> = emptyList(),
+    /**
+     * 지금 열 수 없는 파일. 프로세스가 죽은 뒤 화면 스택이 되살아났는데 앱이 아직 그 DataStore를 읽지 않아
+     * 등록되지 않았거나, 실행 중에 그 저장 방식이 꺼진 경우다. 화면이 다시 보일 때 다시 읽으므로 앱이 열면 풀린다.
+     */
+    val unavailable: Boolean = false,
 )
 
 internal sealed interface PrefsFileIntent {
@@ -160,9 +165,14 @@ internal class PrefsFileViewModel(private val kind: String, private val name: St
     }
 
     private suspend fun load() {
-        val editor = store.storage[kind] ?: return mutableState.update { it.copy(loading = false) }
-        val values = editor.read(name)
-        val originals = editor.changes().filter { it.file == name }.associate { it.key to it.original }
+        val editor = store.storage[kind]
+        val values = try {
+            editor?.read(name)
+        } catch (_: IllegalArgumentException) {
+            // StorageBackend 약속: 지금 열 수 없는 파일(아직 등록되지 않은 DataStore)이면 IllegalArgumentException.
+            null
+        } ?: return mutableState.update { PrefsFileState(kind, name, loading = false, unavailable = true) }
+        val originals = checkNotNull(editor).changes().filter { it.file == name }.associate { it.key to it.original }
         // Boggart가 지운 키(원래 있었고 지금 없는 키)도 되돌릴 수 있게 줄로 남긴다.
         val keys = (values.keys + originals.filterValues { it != null }.keys).toSortedSet()
         mutableState.value = PrefsFileState(
