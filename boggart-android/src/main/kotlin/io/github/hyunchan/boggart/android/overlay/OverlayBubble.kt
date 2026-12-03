@@ -65,7 +65,9 @@ import io.github.hyunchan.boggart.Boggart
 import io.github.hyunchan.boggart.Mode
 import io.github.hyunchan.boggart.android.R
 import io.github.hyunchan.boggart.android.ui.common.CallStatus
+import io.github.hyunchan.boggart.android.ui.common.appliesDelay
 import io.github.hyunchan.boggart.android.ui.common.color
+import io.github.hyunchan.boggart.android.ui.common.delaySeconds
 import io.github.hyunchan.boggart.android.ui.common.label
 import kotlinx.coroutines.flow.map
 import kotlin.math.roundToInt
@@ -98,7 +100,7 @@ private const val IDLE_ALPHA = 0.35f
 
 /**
  * 드래그 가능한 버블. 캡슐에 최근 호출 건수와 활성 규칙 수를, 테두리에 강조 중인 상태를 보여 준다.
- * 규칙 일시정지·오프라인이면 캡슐 아래에 모드 칩(기호 + 이름)을 붙인다.
+ * 규칙 일시정지·오프라인이거나 전체 지연이 걸려 있으면 캡슐 아래에 그 이름을 붙인다.
  * 탭하면 진입 대상으로, 길게 누르면 규칙 목록으로 간다. 최근 호출도 활성 규칙도 없고 기본 모드면 그리지 않는다.
  */
 @Composable
@@ -114,9 +116,10 @@ internal fun OverlayBubble(
     val activeRules by remember { Boggart.engine.repository.rules.map { rules -> rules.count { it.enabled } } }
         .collectAsStateWithLifecycle(initialValue = 0)
     val mode by Boggart.engine.modeFlow.collectAsStateWithLifecycle()
+    val delayMs by Boggart.engine.delayFlow.collectAsStateWithLifecycle()
     val shown = bubble as? OverlayCoordinator.Bubble.Shown
-    // 규칙 일시정지·오프라인은 켜 둔 걸 잊으면 앱이 이상하게 보이므로 호출이 없어도 버블을 진하게 띄운다.
-    val modeAlert = mode.alert()
+    // 규칙 일시정지·오프라인·전체 지연은 켜 둔 걸 잊으면 앱이 이상하게 보이므로 호출이 없어도 버블을 진하게 띄운다.
+    val modeAlert = mode.alert() || appliedDelay(mode, delayMs) > 0
     if (shown == null && activeRules == 0 && !modeAlert) return
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -139,6 +142,7 @@ internal fun OverlayBubble(
             highlight = shown?.highlight,
             activeRules = activeRules,
             mode = mode,
+            delayMs = delayMs,
             alpha = alpha,
             modifier = Modifier
                 .offset { IntOffset(current.x.roundToInt(), current.y.roundToInt()) }
@@ -170,7 +174,8 @@ internal fun OverlayBubble(
  *
  * @param count 최근 호출 건수. 없으면 null.
  * @param highlight 강조 중인 상태. 그 색의 빛줄기가 테두리를 돈다. null이면 원본 색 테두리.
- * @param mode 규칙 일시정지·오프라인이면 캡슐 아래에 모드 칩을 붙인다.
+ * @param mode 규칙 일시정지·오프라인이면 캡슐 아래에 모드 이름을 붙인다.
+ * @param delayMs 전체 지연. 걸리는 모드(규칙 적용·오프라인)에서 0이 아니면 캡슐 아래에 "지연 N초"를 붙인다.
  */
 @Composable
 internal fun BubbleFace(
@@ -180,6 +185,7 @@ internal fun BubbleFace(
     mode: Mode,
     alpha: Float,
     modifier: Modifier = Modifier,
+    delayMs: Long = 0,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -213,7 +219,8 @@ internal fun BubbleFace(
                 }
             }
         }
-        if (mode.alert()) ModeLabel(mode)
+        val delay = appliedDelay(mode, delayMs)
+        if (mode.alert() || delay > 0) ModeLabel(mode, delay)
     }
 }
 
@@ -252,11 +259,19 @@ private fun Modifier.statusBorder(highlight: CallStatus?): Modifier {
 // 모드 표시 글자 둘레의 아주 옅은 흰 번짐. 바탕을 깔지 않아 뒤 화면을 가리지 않는다.
 private val LABEL_GLOW = Color(0xCCFFFFFF)
 
-/** 캡슐 아래 모드 표시. 오버레이라 짧은 이름(일시정지·오프라인)을 글자로만 쓴다. */
+/** 캡슐 아래 모드·지연 표시. 오버레이라 짧은 이름(일시정지·오프라인·지연 N초)을 글자로만 쓴다. */
 @Composable
-private fun ModeLabel(mode: Mode) {
+private fun ModeLabel(mode: Mode, delayMs: Long) {
+    val parts = listOfNotNull(
+        when (mode) {
+            Mode.Paused -> stringResource(R.string.boggart_mode_paused_short)
+            Mode.Offline -> stringResource(R.string.boggart_mode_offline_short)
+            Mode.Active, Mode.Off -> null
+        },
+        if (delayMs > 0) stringResource(R.string.boggart_delay_seconds, delaySeconds(delayMs)) else null,
+    )
     Text(
-        stringResource(if (mode == Mode.Paused) R.string.boggart_mode_paused_short else R.string.boggart_mode_offline_short),
+        parts.joinToString(" · "),
         style = TextStyle(
             color = if (mode == Mode.Offline) OFFLINE_RED else SAGE_DEEP,
             fontSize = 12.sp,
@@ -269,6 +284,9 @@ private fun ModeLabel(mode: Mode) {
 
 private fun Mode.alert(): Boolean = this == Mode.Paused || this == Mode.Offline
 
+/** 지금 실제로 걸리는 전체 지연. 일시정지·끔에는 엔진이 걸지 않으므로 0이다. */
+private fun appliedDelay(mode: Mode, delayMs: Long): Long = if (mode.appliesDelay()) delayMs else 0
+
 /** 미리보기 한 칸: 버블 상태와 그 설명. */
 private data class BubbleSample(
     val caption: String,
@@ -277,6 +295,7 @@ private data class BubbleSample(
     val activeRules: Int,
     val mode: Mode,
     val alpha: Float,
+    val delayMs: Long = 0,
 )
 
 private val SAMPLES = listOf(
@@ -287,6 +306,8 @@ private val SAMPLES = listOf(
     BubbleSample("대기\n규칙만 켜짐", null, null, 1, Mode.Active, IDLE_ALPHA),
     BubbleSample("규칙 일시정지\n규칙 1", null, null, 1, Mode.Paused, ACTIVE_ALPHA),
     BubbleSample("오프라인\n막힌 호출", 1, CallStatus.Failed, 0, Mode.Offline, ACTIVE_ALPHA),
+    BubbleSample("지연 3초\n호출 없음", null, null, 0, Mode.Active, ACTIVE_ALPHA, delayMs = 3_000),
+    BubbleSample("오프라인 + 지연\n규칙 1", 2, null, 1, Mode.Offline, ACTIVE_ALPHA, delayMs = 1_500),
 )
 
 /** 버블이 앱 화면 위에 뜨므로 밝은 앱·어두운 앱·색면 바탕에서 본다. */
@@ -306,6 +327,7 @@ private fun BubbleStates(background: Color, captionColor: Color) {
                     mode = sample.mode,
                     alpha = sample.alpha,
                     modifier = Modifier.height(58.dp),
+                    delayMs = sample.delayMs,
                 )
                 Text(
                     sample.caption,

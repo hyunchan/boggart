@@ -149,6 +149,8 @@ debug 빌드를 실행하고 요청을 보내면 앱 위에 작은 버블이 떠
 | `Offline` | 오프라인 | 규칙과 맞는 호출만 응답하고, 나머지는 `UnknownHostException`으로 실패 | 오프라인 화면 확인, 서버 없이 미리 만든 응답만으로 개발 |
 | `Off` | 끔 | 바꾸지도 기록하지도 않음. 코드로만 지정 | Boggart가 원인인지 가려낼 때 |
 
+- **느린 네트워크.** 모드 옆의 **지연**으로 모든 호출을 1·3·5초 더 기다리게 합니다. 규칙에 지연이 있으면 그 위에 더하므로, 앱 전체의 로딩 화면을 확인할 수 있습니다. `Active`·`Offline`에서 걸리고, 켜 두는 동안 버블에 표시됩니다. 끄려면 **없음**을 고릅니다.
+
 ## QA 시나리오 모음
 
 | 앱이 이런 상황을 어떻게 처리하는지 보려면 | 이렇게 |
@@ -161,6 +163,7 @@ debug 빌드를 실행하고 요청을 보내면 앱 위에 작은 버블이 떠
 | 타임아웃 | 서버 대신 응답 → 네트워크 에러 → 타임아웃 |
 | 네트워크 없음 | 모드 → 오프라인 |
 | 느린 응답 | 어떤 규칙에든 지연을 붙임 |
+| 앱 전체가 느린 네트워크 | 지연 → 3초 |
 | 실패 뒤 재시도 | [순차 응답](#순차-응답-차례로-다른-응답-보내기) 규칙: 500, 그다음 실제 응답 |
 | 가끔 나는 실패 | [확률](#가끔-실패시키기) 규칙(예: 30% 타임아웃) |
 
@@ -326,7 +329,7 @@ curl localhost:8765/status
 
 | 명령 | 하는 일 |
 |---|---|
-| `GET /status` | 모드, 규칙 수, 마지막으로 캡처한 호출 id(`lastId`) |
+| `GET /status` | 모드, 지연, 규칙 수, 마지막으로 캡처한 호출 id(`lastId`) |
 | `GET /calls?since=&method=&host=&path=&limit=` | 바디를 뺀 호출 목록. 앱이 응답을 받은 순서이고, `startedAtMs`는 앱이 요청을 보낸 시각, `timestampMs`는 (지연까지 끝나) 응답을 받은 시각. `path`는 규칙과 같은 글롭 |
 | `GET /calls/{id}` | 호출 하나의 요청, 서버 응답, 앱이 받은 응답 |
 | `GET /calls/wait?since=&path=&timeoutMs=` | 앱이 조건에 맞는 응답을 (지연까지 끝나) 받을 때까지 기다렸다가 그 호출을 돌려줌. 시간 안에 안 오면 408 |
@@ -337,7 +340,8 @@ curl localhost:8765/status
 | `DELETE /rules/{id}` | 임시·저장 규칙 지우기 |
 | `POST /rules/import?target=&replace=` | 규칙 문서를 한 번에 적용(테스트 시나리오 단위) |
 | `GET /mode`, `PUT /mode` | `{"mode": "offline"}`. `active`·`paused`·`offline`·`off` 중 하나 |
-| `POST /reset` | 임시 규칙 해제, 캡처한 호출 비우기, 순차 응답 처음으로, 모드를 `active`로 |
+| `GET /delay`, `PUT /delay` | `{"delayMs": 3000}`이면 모든 호출이 그만큼 느려집니다. 0~60000. `0`이면 끕니다 |
+| `POST /reset` | 임시 규칙 해제, 캡처한 호출 비우기, 순차 응답 처음으로, Boggart가 바꾼 저장 값 되돌리기, 지연 끄기, 모드를 `active`로 |
 
 테스트 한 단계의 예:
 
@@ -377,6 +381,7 @@ class App : Application() {
         super.onCreate()
         BoggartAndroid.configure {
             mode = Mode.Active       // Active / Paused / Offline / Off
+            delayMs = 0              // 모든 호출에 더할 지연, 0..60000 ms
             overlay = true           // 버블 표시
             overlayWindowMs = 2_000  // 이 시간 안에 이어진 호출을 한 묶음으로 세어 버블에 표시
             overlayAnchor = OverlayAnchor.TopEnd  // 버블이 처음 놓이는 귀퉁이

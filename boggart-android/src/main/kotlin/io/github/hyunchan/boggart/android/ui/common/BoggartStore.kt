@@ -77,6 +77,9 @@ internal data class RuleSet(
 internal interface BoggartStore {
     val exchanges: StateFlow<List<Exchange>>
     val mode: StateFlow<Mode>
+
+    /** 모든 호출에 더하는 지연(ms). 원격 제어로 바뀌어도 따라간다. */
+    val delayMs: StateFlow<Long>
     val rules: Flow<RuleSet>
 
     /** 켜져 있는 규칙 수. 앱이 `Boggart.configure`로 더한 출처처럼 화면에 나오지 않는 출처까지 엔진의 모든 출처를 센다. */
@@ -86,6 +89,7 @@ internal interface BoggartStore {
     fun currentRules(): RuleSet
 
     fun setMode(mode: Mode)
+    fun setDelay(delayMs: Long)
     fun clearExchanges()
     suspend fun upsert(target: RuleTarget, rule: Rule)
     suspend fun setEnabled(origin: RuleOrigin, rule: Rule, enabled: Boolean)
@@ -143,6 +147,7 @@ internal object GlobalBoggartStore : BoggartStore {
 
     override val exchanges: StateFlow<List<Exchange>> get() = Boggart.exchangeLog.exchanges
     override val mode: StateFlow<Mode> get() = Boggart.engine.modeFlow
+    override val delayMs: StateFlow<Long> get() = Boggart.engine.delayFlow
 
     override val rules: Flow<RuleSet>
         get() {
@@ -162,6 +167,10 @@ internal object GlobalBoggartStore : BoggartStore {
 
     override fun setMode(mode: Mode) {
         Boggart.mode = mode
+    }
+
+    override fun setDelay(delayMs: Long) {
+        Boggart.delayMs = delayMs
     }
 
     override fun clearExchanges() {

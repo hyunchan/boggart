@@ -71,6 +71,7 @@ import io.github.hyunchan.boggart.Mode
 import io.github.hyunchan.boggart.android.R
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
+import java.util.Locale
 
 internal val SELECTABLE_MODES: List<Mode> = listOf(Mode.Active, Mode.Paused, Mode.Offline)
 
@@ -133,6 +134,94 @@ private fun ModeSheet(mode: Mode, onMode: (Mode) -> Unit, onDismiss: () -> Unit)
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    if (selected) {
+                        Icon(
+                            Icons.Filled.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 16.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 네트워크 탭에서 고를 수 있는 전체 지연(ms). 원격 제어로는 다른 값도 넣을 수 있다. */
+internal val DELAY_CHOICES: List<Long> = listOf(0, 1_000, 3_000, 5_000)
+
+/** 지연 [ms]를 초로. 정수 초면 "3", 아니면 소수 한 자리 "2.5". */
+internal fun delaySeconds(ms: Long): String =
+    if (ms % 1000 == 0L) (ms / 1000).toString() else "%.1f".format(Locale.ROOT, ms / 1000.0)
+
+/** 전체 지연이 걸리는 모드. 일시정지·끔에는 엔진이 지연을 걸지 않는다. */
+internal fun Mode.appliesDelay(): Boolean = this == Mode.Active || this == Mode.Offline
+
+/** 전체 지연이 걸려 있으면 목록 위에 띄우는 안내. 켜 둔 걸 잊으면 앱이 느린 줄 알게 되므로 모드 안내처럼 둔다. */
+@Composable
+internal fun DelayBanner(delayMs: Long, mode: Mode, modifier: Modifier = Modifier) {
+    if (delayMs == 0L || !mode.appliesDelay()) return
+    Text(
+        stringResource(R.string.boggart_delay_banner, delaySeconds(delayMs)),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onTertiaryContainer,
+        modifier = modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.tertiaryContainer)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    )
+}
+
+/** 네트워크 탭의 지연 버튼. 누르면 바텀시트에서 고른다. 모드 버튼처럼 확인 없이 바로 적용한다. */
+@Composable
+internal fun DelayButton(delayMs: Long, onDelay: (Long) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    TextButton(onClick = { open = true }) { Text(stringResource(R.string.boggart_delay_button, delayChoiceLabel(delayMs)), maxLines = 1) }
+    if (open) DelaySheet(delayMs, onDelay) { open = false }
+}
+
+@Composable
+private fun delayChoiceLabel(ms: Long): String =
+    if (ms == 0L) stringResource(R.string.boggart_delay_none) else stringResource(R.string.boggart_delay_value_s, delaySeconds(ms))
+
+@Composable
+private fun DelaySheet(delayMs: Long, onDelay: (Long) -> Unit, onDismiss: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    // 원격 제어로 넣은 값(예: 2500)도 지금 값으로 보이게 목록에 끼운다.
+    val choices = if (delayMs in DELAY_CHOICES) DELAY_CHOICES else (DELAY_CHOICES + delayMs).sorted()
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+            Text(
+                stringResource(R.string.boggart_delay_title),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+            )
+            Text(
+                stringResource(R.string.boggart_delay_sheet_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
+            )
+            choices.forEach { option ->
+                val selected = option == delayMs
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .selectable(selected = selected, role = Role.RadioButton) {
+                            onDelay(option)
+                            scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
+                        }.padding(horizontal = 24.dp, vertical = 12.dp),
+                ) {
+                    Text(
+                        delayChoiceLabel(option),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = if (selected) FontWeight.Bold else null,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
                     if (selected) {
                         Icon(
                             Icons.Filled.Check,

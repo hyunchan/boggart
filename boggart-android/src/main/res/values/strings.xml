@@ -343,4 +343,9 @@
     <string name="boggart_tab_storage">Storage</string>
     <string name="boggart_kind_data_store">DataStore</string>
     <string name="boggart_prefs_bytes_readonly">%1$d bytes. Byte arrays can\'t be edited here; you can delete or restore the key.</string>
+    <string name="boggart_delay_button">Delay: %1$s</string>
+    <string name="boggart_delay_title">Network delay</string>
+    <string name="boggart_delay_sheet_desc">Every call waits this much longer, on top of any rule delay. Handy for checking loading screens.</string>
+    <string name="boggart_delay_value_s">%1$s s</string>
+    <string name="boggart_delay_banner">Slow network: every call waits %1$s s longer.</string>
 </resources>

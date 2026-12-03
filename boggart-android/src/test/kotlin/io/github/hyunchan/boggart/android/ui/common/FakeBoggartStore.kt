@@ -23,6 +23,7 @@ internal class FakeBoggartStore(exchanges: List<Exchange> = emptyList()) : Bogga
     val ruleState = MutableStateFlow(RuleSet(saved = emptyList(), preset = emptyList()))
     override val exchanges = MutableStateFlow(exchanges)
     override val mode = MutableStateFlow(Mode.Active)
+    override val delayMs = MutableStateFlow(0L)
     override val rules: Flow<RuleSet> = ruleState
     override val activeRuleCount: Flow<Int> = ruleState.map { set -> (set.temporary + set.saved.orEmpty()).count { it.enabled } }
 
@@ -30,6 +31,10 @@ internal class FakeBoggartStore(exchanges: List<Exchange> = emptyList()) : Bogga
 
     override fun setMode(mode: Mode) {
         this.mode.value = mode
+    }
+
+    override fun setDelay(delayMs: Long) {
+        this.delayMs.value = delayMs
     }
 
     override fun clearExchanges() {

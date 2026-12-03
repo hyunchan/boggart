@@ -45,6 +45,8 @@ import io.github.hyunchan.boggart.Mode
 import io.github.hyunchan.boggart.android.R
 import io.github.hyunchan.boggart.android.ui.common.BackButton
 import io.github.hyunchan.boggart.android.ui.common.BoggartFace
+import io.github.hyunchan.boggart.android.ui.common.DelayBanner
+import io.github.hyunchan.boggart.android.ui.common.DelayButton
 import io.github.hyunchan.boggart.android.ui.common.ModeBanner
 import io.github.hyunchan.boggart.android.ui.common.ModeButton
 import io.github.hyunchan.boggart.android.ui.common.ProvenanceBadge
@@ -66,41 +68,47 @@ internal fun CallListScreen(
     CallListContent(
         exchanges = state.exchanges,
         mode = state.mode,
+        delayMs = state.delayMs,
         activeRules = state.activeRules,
         onOpenCall = onOpenCall,
         onOpenRules = onOpenRules,
         onMode = { viewModel.onIntent(CallListIntent.SetMode(it)) },
+        onDelay = { viewModel.onIntent(CallListIntent.SetDelay(it)) },
         onClear = { viewModel.onIntent(CallListIntent.Clear) },
         modifier = modifier,
     )
 }
 
 /**
- * 네트워크 탭의 모양. 툴바는 홈이 그리고, 여기서는 네트워크 조작 줄(모드·규칙)과 호출 목록만 그린다.
+ * 네트워크 탭의 모양. 툴바는 홈이 그리고, 여기서는 네트워크 조작 줄(모드·지연·규칙)과 호출 목록만 그린다.
  * 상태를 받지 않으므로 미리보기에서 그대로 쓴다.
  */
 @Composable
 internal fun CallListContent(
     exchanges: List<Exchange>,
     mode: Mode,
+    delayMs: Long,
     activeRules: Int,
     onOpenCall: (Long) -> Unit,
     onOpenRules: () -> Unit,
     onMode: (Mode) -> Unit,
+    onDelay: (Long) -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val groups = remember(exchanges) { groupByEndpoint(exchanges) }
     Column(modifier = modifier.fillMaxSize()) {
-        // 모드와 규칙은 네트워크 영역의 설정이라 툴바가 아니라 이 탭 안에 둔다.
+        // 모드·지연·규칙은 네트워크 영역의 설정이라 툴바가 아니라 이 탭 안에 둔다.
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         ) {
             ModeButton(mode, onMode)
+            DelayButton(delayMs, onDelay)
             TextButton(onClick = onOpenRules) { Text(stringResource(R.string.boggart_rules_count, activeRules)) }
         }
         ModeBanner(mode)
+        DelayBanner(delayMs, mode)
         if (groups.isEmpty()) {
             // 처음 여는 사람이 보는 자리라 보가트 얼굴로 이 화면이 무엇인지 보인다.
             Column(

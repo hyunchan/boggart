@@ -60,6 +60,7 @@ import io.github.hyunchan.boggart.android.ui.common.TreeChevron
 import io.github.hyunchan.boggart.android.ui.common.ValueEdits
 import io.github.hyunchan.boggart.android.ui.common.ValueType
 import io.github.hyunchan.boggart.android.ui.common.color
+import io.github.hyunchan.boggart.android.ui.common.delaySeconds
 import io.github.hyunchan.boggart.android.ui.common.expandedSaver
 import io.github.hyunchan.boggart.android.ui.common.label
 import kotlinx.serialization.json.JsonElement
@@ -373,8 +374,7 @@ private fun delayLabel(delayMs: String): String {
     return if (ms == 0L) {
         stringResource(R.string.boggart_delay_none_long)
     } else {
-        val seconds = if (ms % 1000 == 0L) (ms / 1000).toString() else "%.1f".format(java.util.Locale.ROOT, ms / 1000.0)
-        stringResource(R.string.boggart_delay_seconds, seconds)
+        stringResource(R.string.boggart_delay_seconds, delaySeconds(ms))
     }
 }
 

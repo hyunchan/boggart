@@ -149,6 +149,8 @@ Rules come from three places.
 | `Offline` | Offline | Calls that match a rule are answered; all others fail with `UnknownHostException` | Check offline screens, or build against prepared responses only |
 | `Off` | Off | Nothing is changed or recorded. Can only be set in code | Rule Boggart out as the cause of a problem |
 
+- **Slow network.** **Delay**, next to the mode, makes every call wait 1, 3 or 5 seconds longer, on top of any rule's own delay, so you can check loading states across the whole app. It applies in `Active` and `Offline`, and the bubble shows it while it's on. Set it to **None** to turn it off.
+
 ## QA recipes
 
 | To see how the app handles… | Do this |
@@ -161,6 +163,7 @@ Rules come from three places.
 | A timeout | Stub response → Network error → Timeout |
 | No network | Mode → Offline |
 | A slow response | Any rule, with a delay |
+| A slow network everywhere | Delay → 3 s |
 | A retry after a failure | A [sequence](#sequences-responses-in-turn) rule: 500, then the real response |
 | Failures now and then | A [chance](#failing-some-of-the-time) rule, e.g. 30% timeouts |
 
@@ -326,7 +329,7 @@ The exact `adb forward` line is also printed to logcat under the `Boggart` tag. 
 
 | Command | What it does |
 |---|---|
-| `GET /status` | Mode, rule counts, and `lastId`, the id of the latest captured call |
+| `GET /status` | Mode, delay, rule counts, and `lastId`, the id of the latest captured call |
 | `GET /calls?since=&method=&host=&path=&limit=` | Captured calls without bodies, in the order the app received them. `startedAtMs` is when the app sent the request, `timestampMs` when it got the response (after any delay). `path` is a glob as in rules |
 | `GET /calls/{id}` | One call with its request, the server's response and the response the app received |
 | `GET /calls/wait?since=&path=&timeoutMs=` | Waits until the app has received a matching response (after any delay) and returns the call. Answers 408 if none arrives in time |
@@ -337,7 +340,8 @@ The exact `adb forward` line is also printed to logcat under the `Boggart` tag. 
 | `DELETE /rules/{id}` | Deletes a temporary or saved rule |
 | `POST /rules/import?target=&replace=` | Applies a whole rules document, e.g. one test scenario |
 | `GET /mode`, `PUT /mode` | `{"mode": "offline"}`. One of `active`, `paused`, `offline`, `off` |
-| `POST /reset` | Removes temporary rules, clears captured calls, starts sequences over and sets the mode back to `active` |
+| `GET /delay`, `PUT /delay` | `{"delayMs": 3000}` makes every call that much slower, 0 to 60000. `0` turns it off |
+| `POST /reset` | Removes temporary rules, clears captured calls, starts sequences over, puts back stored values Boggart changed, turns the delay off and sets the mode back to `active` |
 
 A typical test step:
 
@@ -377,6 +381,7 @@ class App : Application() {
         super.onCreate()
         BoggartAndroid.configure {
             mode = Mode.Active       // Active / Paused / Offline / Off
+            delayMs = 0              // add this delay to every call, 0..60000 ms
             overlay = true           // show the bubble
             overlayWindowMs = 2_000  // calls within this time of each other are counted on the bubble as one batch
             overlayAnchor = OverlayAnchor.TopEnd  // corner the bubble starts in

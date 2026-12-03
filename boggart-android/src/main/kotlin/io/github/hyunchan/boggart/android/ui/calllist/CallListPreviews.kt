@@ -9,10 +9,21 @@ import io.github.hyunchan.boggart.android.ui.home.HomeContent
 import io.github.hyunchan.boggart.android.ui.home.HomeTab
 
 @Composable
-private fun CallListPreviewBody(mode: Mode) {
+private fun CallListPreviewBody(mode: Mode, delayMs: Long = 0) {
     BoggartTheme {
         HomeContent(HomeTab.Network, HomeTab.entries, onTab = {}, onBack = {}) { _, modifier ->
-            CallListContent(PREVIEW_LIST_CALLS, mode, activeRules = 2, onOpenCall = {}, onOpenRules = {}, onMode = {}, onClear = {}, modifier = modifier)
+            CallListContent(
+                PREVIEW_LIST_CALLS,
+                mode,
+                delayMs,
+                activeRules = 2,
+                onOpenCall = {},
+                onOpenRules = {},
+                onMode = {},
+                onDelay = {},
+                onClear = {},
+                modifier = modifier,
+            )
         }
     }
 }
@@ -27,4 +38,10 @@ private fun CallListPreviewLight() {
 @Composable
 private fun CallListPreviewDarkOffline() {
     CallListPreviewBody(Mode.Offline)
+}
+
+@Preview(name = "홈 · 네트워크 탭 · 라이트 · 지연 3초", widthDp = 360, heightDp = 720)
+@Composable
+private fun CallListPreviewDelay() {
+    CallListPreviewBody(Mode.Active, delayMs = 3_000)
 }
