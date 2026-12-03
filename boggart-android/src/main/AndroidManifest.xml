@@ -10,6 +10,15 @@
             android:launchMode="singleTop"
             android:theme="@style/Boggart.Theme" />
 
+        <!-- 앱 다시 시작의 중계. 앱 프로세스를 죽인 뒤 런처 화면을 띄우므로 별도 프로세스에서 돈다. -->
+        <activity
+            android:name="io.github.hyunchan.boggart.android.RestartActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:process=":boggart_restart"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- 자동 설치. 앱은 이 meta-data를 tools:node="remove"로 지워 끌 수 있다. -->
         <provider
             android:name="androidx.startup.InitializationProvider"

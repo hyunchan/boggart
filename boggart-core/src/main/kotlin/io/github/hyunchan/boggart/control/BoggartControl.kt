@@ -37,6 +37,8 @@ import kotlinx.serialization.json.putJsonObject
  * @param presetRules 프리셋 출처. 없으면 null.
  * @param info 상태 응답의 `app`에 실을 값(패키지 이름 등).
  * @param storage 저장 방식([StorageKind]) → 그 저장소를 고치고 되돌리는 편집기. 켜진 방식만 담는다.
+ * @param restartApp 앱을 다시 시작하도록 예약한다. 응답이 나간 뒤에 다시 시작해야 하므로 바로 돌아온다.
+ *   앱이 화면에 보이지 않아 다시 띄울 수 없으면 false. 다시 시작을 지원하지 않는 플랫폼이면 null.
  */
 public class BoggartControl(
     private val engine: BoggartEngine = Boggart.engine,
@@ -45,6 +47,7 @@ public class BoggartControl(
     private val presetRules: () -> ControlRuleStore? = { null },
     private val info: () -> Map<String, String> = { emptyMap() },
     private val storage: () -> Map<String, StorageEditor> = { emptyMap() },
+    private val restartApp: (() -> Boolean)? = null,
 ) {
     private val log get() = engine.exchangeLog
 
@@ -116,6 +119,15 @@ public class BoggartControl(
                 "put back every stored value Boggart changed, turn off the network delay and set the mode to active. Saved rules and preset toggles stay.",
             tool = ControlTool("boggart_reset"),
         ) { reset() },
+        ControlCommand(
+            "app.restart",
+            "POST",
+            "/app/restart",
+            "Restart the app (kill its process and open its first screen), so values it reads only at startup take effect. " +
+                "Temporary rules, captured calls, the mode and the delay are lost; stored values and saved rules stay. " +
+                "The app must be on screen. Poll /status until it answers again before the next step.",
+            tool = ControlTool("boggart_restart_app"),
+        ) { restart() },
         ControlCommand(
             "calls.list",
             "GET",
@@ -432,6 +444,19 @@ public class BoggartControl(
         if (value !in 0..BoggartEngine.MAX_DELAY_MS) throw badRequest("'delayMs' must be between 0 and ${BoggartEngine.MAX_DELAY_MS}.")
         engine.delayMs = value
         return delayJson()
+    }
+
+    private fun restart(): JsonObject {
+        val restart = restartApp ?: throw ControlException(409, "RESTART_UNAVAILABLE", "This platform can't restart the app.")
+        if (!restart()) {
+            throw ControlException(
+                409,
+                "APP_NOT_VISIBLE",
+                "The app isn't on screen, and Android doesn't let it reopen itself from the background. " +
+                    "Bring it to the front first, or restart it with 'adb shell am force-stop' and 'adb shell monkey -p <package> 1'.",
+            )
+        }
+        return buildJsonObject { put("restarting", true) }
     }
 
     private suspend fun reset(): JsonObject {

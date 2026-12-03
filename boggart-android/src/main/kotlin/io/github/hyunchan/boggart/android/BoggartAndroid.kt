@@ -3,6 +3,7 @@ package io.github.hyunchan.boggart.android
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.os.Build
 import android.util.Log
 import io.github.hyunchan.boggart.Boggart
 import io.github.hyunchan.boggart.BoggartEngine
@@ -30,6 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 
@@ -61,6 +63,9 @@ public object BoggartAndroid {
     private const val MAX_OVERLAY_EXTRA_HORIZONTAL_DP = 64
     private const val MAX_OVERLAY_EXTRA_VERTICAL_DP = 96
     private const val CONTROL_SOCKET_PREFIX = "boggart-"
+
+    /** 원격 제어가 앱을 다시 시작하기 전에 기다리는 시간. 응답이 adb 쪽에 닿은 뒤에 프로세스가 죽게 한다. */
+    private const val RESTART_DELAY_MS = 300L
 
     public class Config internal constructor() {
         /** 에셋 디렉토리. `assets/<assetsDir>/rules.json`, `assets/<assetsDir>/bodies/`. */
@@ -150,6 +155,8 @@ public object BoggartAndroid {
      * @throws IllegalStateException 자동 설치를 끄고 아직 [install]을 부르지 않았을 때
      */
     public fun configure(block: Config.() -> Unit) {
+        // 메인이 아닌 프로세스(앱의 :remote 서비스, 다시 시작 중계 등)는 설치하지 않으므로 설정도 무시한다.
+        if (installedApp == null && !isMainProcess(null)) return
         val context = checkNotNull(installedApp) {
             "Boggart isn't installed. Automatic installation is turned off, so call BoggartAndroid.install(context) instead."
         }
@@ -201,6 +208,9 @@ public object BoggartAndroid {
      */
     public fun install(context: Context, block: Config.() -> Unit = {}) {
         val app = context.applicationContext
+        // 버블·원격 제어 소켓·규칙 파일은 앱 하나에 하나여야 한다. 다른 프로세스가 같은 소켓 이름을 차지하거나
+        // 같은 파일을 쓰지 않게 메인 프로세스에서만 설치한다.
+        if (!isMainProcess(app.packageName)) return
         installedApp = app as? Application
         val config = Config().apply(block)
         install(
@@ -238,6 +248,25 @@ public object BoggartAndroid {
             } else if (controlServer == null) {
                 controlServer = startControlServer(app.packageName)
             }
+        }
+    }
+
+    /**
+     * 이 프로세스가 앱의 메인 프로세스인지. 메인 프로세스 이름은 패키지 이름과 같다.
+     * [packageName]이 null이면 설치 전이라 패키지를 모르므로 `:`가 없는 이름을 메인으로 본다.
+     */
+    private fun isMainProcess(packageName: String?): Boolean {
+        val name = processName() ?: return true
+        return if (packageName != null) name == packageName else ':' !in name
+    }
+
+    private fun processName(): String? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        Application.getProcessName()
+    } else {
+        try {
+            File("/proc/self/cmdline").readText().substringBefore('\u0000').trim().ifEmpty { null }
+        } catch (_: IOException) {
+            null
         }
     }
 
@@ -346,6 +375,7 @@ public object BoggartAndroid {
             presetRules = { presetRules?.let(::PresetControlStore) },
             info = { mapOf("packageName" to packageName, "socket" to "localabstract:$socketName") },
             storage = { storageEditors() },
+            restartApp = { installedApp?.let { AppRestart.restartLater(it, RESTART_DELAY_MS) } ?: false },
         )
         val server = ControlServer(socketName, control, BoggartMcp(control)) { message, error -> Log.w(TAG, message, error) }
         if (!server.start()) return null

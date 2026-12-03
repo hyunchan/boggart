@@ -258,6 +258,25 @@ class BoggartControlTest {
     }
 
     @Test
+    fun `restart asks the platform and refuses when it can't`() = runTest {
+        assertEquals("RESTART_UNAVAILABLE", call("POST", "/app/restart").body.errorCode())
+        var visible = false
+        var asked = 0
+        val withRestart = BoggartControl(engine, temporary, restartApp = {
+            asked++
+            visible
+        })
+        val hidden = withRestart.handle(ControlRequest("POST", "/app/restart"))
+        assertEquals(409, hidden.status)
+        assertEquals("APP_NOT_VISIBLE", hidden.body.errorCode())
+        visible = true
+        val shown = withRestart.handle(ControlRequest("POST", "/app/restart"))
+        assertEquals(200, shown.status)
+        assertTrue(shown.body.getValue("restarting").jsonPrimitive.content.toBoolean())
+        assertEquals(2, asked)
+    }
+
+    @Test
     fun `clear rules empties one editable source`() = runTest {
         ok("PUT", "/rules/s?target=saved", """{"override":{"type":"replace"}}""")
         assertEquals(1, ok("DELETE", "/rules?source=saved").getValue("removed").jsonPrimitive.int)
