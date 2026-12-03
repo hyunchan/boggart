@@ -381,7 +381,7 @@ private fun PrefEditDialog(
                 if (value is PrefValue.BytesValue) {
                     // 바이트를 화면에서 고칠 일은 드물고, 잘못 쓰면 앱이 바로 깨진다. 지우기와 되돌리기만 둔다.
                     Text(
-                        stringResource(R.string.boggart_prefs_bytes_readonly, value.value.size),
+                        pluralStringResource(R.plurals.boggart_prefs_bytes_readonly, value.value.size, value.value.size),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

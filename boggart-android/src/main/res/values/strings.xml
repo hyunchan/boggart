@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 기본(영어) 문구. 영국식 철자·표현을 쓴다. 한국어는 values-ko. -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="boggart_app_name" translatable="false">Boggart</string>
 
     <!-- 공통 -->
@@ -165,7 +165,8 @@
     <string name="boggart_remove_saved_message">%1$s will be removed. Saved rules stay after the app restarts, so this can\'t be undone.</string>
     <string name="boggart_section_temporary_empty">Boggarts (rules) you summon from a call appear here. They\'re gone when the app restarts.</string>
     <string name="boggart_section_preset_empty">Rules in assets/boggart/rules.json appear here.</string>
-    <string name="boggart_desc_replace">Responds with %1$d instead of the server</string>
+    <!-- %1$d는 개수가 아니라 상태 코드라 복수형이 필요 없다. -->
+    <string name="boggart_desc_replace" tools:ignore="PluralsCandidate">Responds with %1$d instead of the server</string>
     <string name="boggart_desc_manual">Edits the response by hand</string>
     <plurals name="boggart_desc_values">
         <item quantity="one">1 edit to the response</item>
@@ -342,7 +343,10 @@
     <string name="boggart_tab_network">Network</string>
     <string name="boggart_tab_storage">Storage</string>
     <string name="boggart_kind_data_store">DataStore</string>
-    <string name="boggart_prefs_bytes_readonly">%1$d bytes. Byte arrays can\'t be edited here; you can delete or restore the key.</string>
+    <plurals name="boggart_prefs_bytes_readonly">
+        <item quantity="one">%1$d byte. Byte arrays can\'t be edited here; you can delete or restore the key.</item>
+        <item quantity="other">%1$d bytes. Byte arrays can\'t be edited here; you can delete or restore the key.</item>
+    </plurals>
     <string name="boggart_delay_button">Delay: %1$s</string>
     <string name="boggart_delay_title">Network delay</string>
     <string name="boggart_delay_sheet_desc">Every call waits this much longer, on top of any rule delay. Handy for checking loading screens.</string>

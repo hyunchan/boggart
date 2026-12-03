@@ -318,7 +318,9 @@
     <string name="boggart_tab_network">네트워크</string>
     <string name="boggart_tab_storage">저장소</string>
     <string name="boggart_kind_data_store">DataStore</string>
-    <string name="boggart_prefs_bytes_readonly">%1$d바이트. 바이트 배열은 여기서 고칠 수 없고, 키를 지우거나 되돌릴 수만 있습니다.</string>
+    <plurals name="boggart_prefs_bytes_readonly">
+        <item quantity="other">%1$d바이트. 바이트 배열은 여기서 고칠 수 없고, 키를 지우거나 되돌릴 수만 있습니다.</item>
+    </plurals>
     <string name="boggart_delay_button">지연: %1$s</string>
     <string name="boggart_delay_title">네트워크 지연</string>
     <string name="boggart_delay_sheet_desc">모든 호출이 이만큼 더 기다립니다. 규칙에 지연이 있으면 그 위에 더합니다. 로딩 화면을 확인할 때 씁니다.</string>

@@ -1,6 +1,7 @@
 package io.github.hyunchan.boggart
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +31,8 @@ private class SlowSource(private val pending: List<Rule>) : RuleSource {
     }
 }
 
+// currentTime(가상 시간)이 실험 API다.
+@OptIn(ExperimentalCoroutinesApi::class)
 class RulesReadyTest {
     private val request = BoggartRequest("GET", "https://api.example.com/users/1")
     private val rule = Rule("p", matcher = RequestMatcher(path = "/users/*"), override = Override.Fail(FailKind.Timeout))
