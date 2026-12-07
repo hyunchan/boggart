@@ -24,9 +24,9 @@ private val moduleDescriptions = mapOf(
     "boggart-core" to "Boggart core: rule model, request matching, response rewriting engine, exchange log, remote control and stored-value editing. Pure JVM.",
     "boggart-okhttp" to "Boggart for OkHttp and Retrofit: an application interceptor.",
     "boggart-ktor" to "Boggart for Ktor: an HttpClientEngine wrapper.",
-    "boggart-android" to "Boggart for Android: asset presets, saved rules, rule and SharedPreferences screens, remote control and the floating bubble.",
+    "boggart-android" to "Boggart for Android: asset presets, saved rules, rule and storage screens, remote control and the floating bubble.",
     "boggart-datastore" to "Boggart for DataStore: register a Preferences DataStore with withBoggart() to view, change and restore it.",
-    "boggart-room" to "Boggart for Room: register a Room database with withBoggart() to browse and query it.",
+    "boggart-room" to "Boggart for Room: register a Room database with withBoggart() to browse, query, change and restore it.",
     "boggart-noop" to "No-op Boggart for release builds (releaseImplementation).",
 )
 
