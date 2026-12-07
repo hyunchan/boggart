@@ -3,9 +3,13 @@ package io.github.hyunchan.boggart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonElement
-import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.Volatile
 import kotlin.random.Random
+import kotlin.time.Clock
+import kotlin.time.TimeSource
 
 /**
  * [BoggartEngine.beforeRequest]의 결정. 지연은 엔진이 아니라 어댑터가 자기 스레딩 모델에 맞게 수행한다.
@@ -85,7 +89,7 @@ public class BoggartEngine(
     @Volatile public var validator: BodyValidator = JsonSyntaxValidator,
     @Volatile public var onInvalidPatch: OnInvalidPatch = OnInvalidPatch.Ignore,
     @Volatile public var bodyFileResolver: BodyFileResolver? = null,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     /** [Override.Chance]의 확률 판정에 쓴다. 테스트는 결과가 정해진 것을 넣는다. */
     private val random: Random = Random.Default,
 ) {
@@ -96,8 +100,9 @@ public class BoggartEngine(
     @Volatile public var onRulesWait: ((waitedMs: Long, ready: Boolean) -> Unit)? = null
 
     private val modeState = MutableStateFlow(mode)
-    private val nextId = AtomicLong(1)
-    private val cursorLock = Any()
+    private val nextId = MutableStateFlow(1L)
+
+    // 순차 응답 커서는 잠금 없이 compareAndSet으로 고친다(동시 호출이 같은 단계를 두 번 쓰지 않게).
     private val cursors = MutableStateFlow<Map<String, SequenceCursor>>(emptyMap())
 
     /**
@@ -198,40 +203,42 @@ public class BoggartEngine(
     }
 
     /** [rule]이 지금까지 쓴 호출 수(다음 호출의 번호). 규칙이 바뀌었으면 0. */
-    private fun nextCall(rule: Rule): Int {
-        val cursor = cursors.value[rule.id] ?: return 0
+    private fun nextCall(rule: Rule, cursors: Map<String, SequenceCursor> = this.cursors.value): Int {
+        val cursor = cursors[rule.id] ?: return 0
         return if (cursor.rule === rule) cursor.next else 0
     }
 
     /** 순차 응답 규칙 [ruleId]를 처음부터 다시 시작하게 한다. */
     public fun resetSequence(ruleId: String) {
-        synchronized(cursorLock) { cursors.value -= ruleId }
+        cursors.update { it - ruleId }
     }
 
     /** 모든 순차 응답 규칙을 처음부터 다시 시작하게 한다. */
     public fun resetSequences() {
-        synchronized(cursorLock) { cursors.value = emptyMap() }
+        cursors.value = emptyMap()
     }
 
     /** 이번 호출에 쓸 단계를 고르고 커서를 한 칸 옮긴다. then = original로 다 썼으면 null. */
-    private fun advance(rule: Rule, sequence: Override.Sequence): Int? = synchronized(cursorLock) {
-        val calls = sequence.calls
-        val current = nextCall(rule)
-        val next = when (sequence.then) {
-            SequenceEnd.Loop -> (current + 1) % calls
-            SequenceEnd.Last, SequenceEnd.Original -> minOf(current + 1, calls)
+    private fun advance(rule: Rule, sequence: Override.Sequence): Int? {
+        while (true) {
+            val before = cursors.value
+            val current = nextCall(rule, before)
+            val next = when (sequence.then) {
+                SequenceEnd.Loop -> (current + 1) % sequence.calls
+                SequenceEnd.Last, SequenceEnd.Original -> minOf(current + 1, sequence.calls)
+            }
+            if (cursors.compareAndSet(before, before + (rule.id to SequenceCursor(rule, next)))) {
+                return sequence.stepAt(current) ?: if (sequence.then == SequenceEnd.Last) sequence.steps.lastIndex else null
+            }
         }
-        cursors.value += rule.id to SequenceCursor(rule, next)
-        sequence.stepAt(current) ?: if (sequence.then == SequenceEnd.Last) sequence.steps.lastIndex else null
     }
 
     /** 앱 시작 직후 아직 읽지 못한 규칙(프리셋·저장 규칙)을 놓치지 않도록 최대 [RULES_READY_TIMEOUT_MS] 기다린다. */
     private suspend fun awaitRules() {
         if (repository.isReady) return
-        val start = System.nanoTime()
+        val start = TimeSource.Monotonic.markNow()
         val ready = repository.awaitReady(RULES_READY_TIMEOUT_MS)
-        val waitedMs = (System.nanoTime() - start) / 1_000_000
-        onRulesWait?.invoke(waitedMs, ready)
+        onRulesWait?.invoke(start.elapsedNow().inWholeMilliseconds, ready)
     }
 
     /**
@@ -351,7 +358,7 @@ public class BoggartEngine(
     ) {
         val now = clock()
         exchangeLog.add(
-            Exchange(nextId.getAndIncrement(), now, request, original, delivered, provenance, ruleId, error, step, startedAt ?: now),
+            Exchange(nextId.getAndUpdate { it + 1 }, now, request, original, delivered, provenance, ruleId, error, step, startedAt ?: now),
         )
     }
 

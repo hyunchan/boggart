@@ -3,6 +3,8 @@ package io.github.hyunchan.boggart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlin.concurrent.Volatile
 
 /**
  * 캡처된 요청·응답 한 쌍.
@@ -29,20 +31,18 @@ public data class Exchange(
 
 /** 용량 제한 링 버퍼. [exchanges]는 오래된 것부터 시간순이다. */
 public class ExchangeLog(capacity: Int = DEFAULT_CAPACITY) {
-    private val lock = Any()
-    private val buffer = ArrayDeque<Exchange>()
+    // 잠금 없이 불변 목록을 compareAndSet으로 바꾼다. 추가할 때마다 목록을 복사하는 비용은 예전(버퍼를 toList)과 같다.
     private val state = MutableStateFlow<List<Exchange>>(emptyList())
 
     public val exchanges: StateFlow<List<Exchange>> = state.asStateFlow()
 
     /** 줄이면 오래된 항목부터 버린다. */
+    @Volatile
     public var capacity: Int = capacity
         set(value) {
             require(value > 0) { "capacity must be > 0" }
-            synchronized(lock) {
-                field = value
-                trimAndPublish()
-            }
+            field = value
+            state.update { it.trimmed(value) }
         }
 
     init {
@@ -50,23 +50,14 @@ public class ExchangeLog(capacity: Int = DEFAULT_CAPACITY) {
     }
 
     public fun add(exchange: Exchange) {
-        synchronized(lock) {
-            buffer.addLast(exchange)
-            trimAndPublish()
-        }
+        state.update { (it + exchange).trimmed(capacity) }
     }
 
     public fun clear() {
-        synchronized(lock) {
-            buffer.clear()
-            state.value = emptyList()
-        }
+        state.value = emptyList()
     }
 
-    private fun trimAndPublish() {
-        while (buffer.size > capacity) buffer.removeFirst()
-        state.value = buffer.toList()
-    }
+    private fun List<Exchange>.trimmed(max: Int): List<Exchange> = if (size > max) takeLast(max) else this
 
     public companion object {
         public const val DEFAULT_CAPACITY: Int = 200

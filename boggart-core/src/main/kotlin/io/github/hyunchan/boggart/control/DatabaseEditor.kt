@@ -1,6 +1,8 @@
 package io.github.hyunchan.boggart.control
 
 import io.github.hyunchan.boggart.control.Databases.text
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerializationException
@@ -15,7 +17,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.encoding.Base64
 
 /** 데이터베이스마다 스냅숏(Boggart가 처음 쓰기 전 데이터) 하나를 두는 곳. 플랫폼 모듈이 파일로 구현한다. */
@@ -30,14 +31,14 @@ public interface DatabaseSnapshotStore {
 
 /** 메모리에만 두는 스냅숏. 앱이 끝나면 사라진다. */
 public class MemoryDatabaseSnapshots : DatabaseSnapshotStore {
-    private val snapshots = ConcurrentHashMap<String, String>()
+    private val snapshots = MutableStateFlow<Map<String, String>>(emptyMap())
 
-    override suspend fun exists(database: String): Boolean = snapshots.containsKey(database)
+    override suspend fun exists(database: String): Boolean = database in snapshots.value
 
-    override suspend fun read(database: String): String? = snapshots[database]
+    override suspend fun read(database: String): String? = snapshots.value[database]
 
     override suspend fun write(database: String, text: String?) {
-        if (text == null) snapshots.remove(database) else snapshots[database] = text
+        snapshots.update { if (text == null) it - database else it + (database to text) }
     }
 }
 
