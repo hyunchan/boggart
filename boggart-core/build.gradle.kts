@@ -1,6 +1,8 @@
 plugins {
-    alias(libs.plugins.kotlin.jvm)
+    // 발행 플러그인을 먼저 적용한다. KMP가 먼저 있으면 발행 플러그인이 적용되면서 버전을 읽어 고정해,
+    // 루트 빌드의 coordinates()가 "final" 오류로 실패한다.
     alias(libs.plugins.maven.publish)
+    alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.kotlin.serialization)
 }
 
@@ -17,35 +19,46 @@ val generateVersion by tasks.registering {
     }
 }
 
+// 로드맵 4단계: Kotlin Multiplatform 모듈. 타깃은 jvm 하나다. 안드로이드는 Kotlin 호환 규칙으로 jvm 변형을 받으므로
+// android 타깃을 두지 않는다(AGP 9에서는 별도 플러그인이 필요해 얻는 것 없이 복잡해진다). iOS 타깃은 5단계에서 더한다.
+// JVM 바이트코드 수준(Java 17)은 루트 빌드가 정한다.
 kotlin {
     jvmToolchain(21)
     explicitApi()
-    sourceSets.main { kotlin.srcDir(generateVersion) }
-    // 테스트용 SQLite 백엔드. boggart-android 화면 테스트도 같은 파일을 쓴다.
-    sourceSets.test { kotlin.srcDir("src/testShared/kotlin") }
+    jvm()
+
+    sourceSets {
+        commonMain {
+            kotlin.srcDir(generateVersion)
+            dependencies {
+                api(libs.kotlinx.coroutines.core)
+                api(libs.kotlinx.serialization.json)
+            }
+        }
+        jvmTest {
+            // 테스트용 SQLite 백엔드. boggart-android 화면 테스트도 같은 파일을 쓴다.
+            kotlin.srcDir("src/testShared/kotlin")
+            dependencies {
+                implementation(kotlin("test"))
+                implementation(libs.junit.jupiter)
+                implementation(libs.kotlinx.coroutines.test)
+                implementation(libs.sqlite.jdbc)
+                runtimeOnly(libs.junit.platform.launcher)
+            }
+        }
+    }
 }
 
-dependencies {
-    api(libs.kotlinx.coroutines.core)
-    api(libs.kotlinx.serialization.json)
-
-    testImplementation(kotlin("test"))
-    testImplementation(libs.junit.jupiter)
-    testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.sqlite.jdbc)
-    testRuntimeOnly(libs.junit.platform.launcher)
-}
-
-tasks.test {
+tasks.named<Test>("jvmTest") {
     useJUnitPlatform()
 }
 
-// 로드맵 3단계: core는 KMP(commonMain)로 옮길 수 있게 JVM 전용 API를 쓰지 않는다. 4단계에서 core가 KMP 모듈이 되면
-// 컴파일러가 대신 막으므로 이 검사를 지운다.
+// core(commonMain)는 JVM 전용 API를 쓰지 않는다. 타깃이 jvm 하나라 commonMain도 JVM으로 컴파일돼 컴파일러가 막지 못한다.
+// iOS 타깃이 생기는 5단계에서 commonMain 메타데이터 컴파일이 대신 막으면 이 검사를 지운다.
 val checkCommonCode by tasks.registering {
-    description = "Fails if boggart-core main sources use JVM-only APIs."
+    description = "Fails if boggart-core common sources use JVM-only APIs."
     group = "verification"
-    val sources = fileTree("src/main/kotlin") { include("**/*.kt") }
+    val sources = fileTree("src/commonMain/kotlin") { include("**/*.kt") }
     val marker = layout.buildDirectory.file("checkCommonCode/ok")
     inputs.files(sources)
     outputs.file(marker)

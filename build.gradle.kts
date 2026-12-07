@@ -1,12 +1,15 @@
 import com.vanniktech.maven.publish.MavenPublishBaseExtension
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
+import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.targets.jvm.KotlinJvmTarget
 import org.jlleitschuh.gradle.ktlint.KtlintExtension
 
 plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
     alias(libs.plugins.kotlin.jvm) apply false
+    alias(libs.plugins.kotlin.multiplatform) apply false
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.maven.publish) apply false
@@ -21,7 +24,7 @@ allprojects {
 }
 
 private val moduleDescriptions = mapOf(
-    "boggart-core" to "Boggart core: rule model, request matching, response rewriting engine, exchange log, remote control and stored-value editing. Pure JVM.",
+    "boggart-core" to "Boggart core: rule model, request matching, response rewriting engine, exchange log, remote control and stored-value editing. Kotlin Multiplatform (JVM).",
     "boggart-okhttp" to "Boggart for OkHttp and Retrofit: an application interceptor.",
     "boggart-ktor" to "Boggart for Ktor: an HttpClientEngine wrapper.",
     "boggart-android" to "Boggart for Android: asset presets, saved rules, rule and storage screens, remote control and the floating bubble.",
@@ -85,6 +88,17 @@ subprojects {
         }
         extensions.configure<JavaPluginExtension> {
             targetCompatibility = JavaVersion.VERSION_17
+        }
+    }
+    // KMP 모듈(boggart-core)의 jvm 타깃도 같다.
+    plugins.withId("org.jetbrains.kotlin.multiplatform") {
+        extensions.configure<KotlinMultiplatformExtension> {
+            targets.withType<KotlinJvmTarget>().configureEach {
+                compilerOptions {
+                    jvmTarget.set(JvmTarget.JVM_17)
+                    freeCompilerArgs.add("-Xjdk-release=17")
+                }
+            }
         }
     }
 }
