@@ -40,8 +40,8 @@ public data class DbResult(
 public class DatabaseSqlException(message: String) : RuntimeException(message)
 
 /**
- * 앱의 데이터베이스(Room 등)를 읽는 창구. 플랫폼 모듈이 앱이 등록한 인스턴스로 구현한다.
- * 데이터베이스 이름은 등록한 이름이다.
+ * 앱의 데이터베이스(Room 등)를 읽고 쓰는 창구. 플랫폼 모듈이 앱이 등록한 인스턴스로 구현한다.
+ * 데이터베이스 이름은 등록한 이름이다. 되돌릴 수 있게 쓰려면 [DatabaseEditor]를 거친다.
  */
 public interface DatabaseBackend {
     /** 등록한 데이터베이스 이름. */
@@ -55,6 +55,29 @@ public interface DatabaseBackend {
      * @throws DatabaseSqlException SQL이 실행되지 못했을 때.
      */
     public suspend fun query(database: String, sql: String, args: List<DbValue>, maxRows: Int): DbResult
+
+    /**
+     * [block]을 [database]의 쓰기 트랜잭션 하나에서 실행한다. 예외 없이 끝나면 확정하고 앱에 바뀐 것을 알린다
+     * (Room이면 Flow·LiveData가 새 값을 낸다). 예외면 모두 되돌린다.
+     *
+     * @throws IllegalArgumentException 모르는 데이터베이스이거나 지금 열 수 없을 때.
+     * @throws DatabaseSqlException SQL이 실행되지 못했을 때.
+     */
+    public suspend fun <T> write(database: String, block: (DbWriter) -> T): T
+}
+
+/** [DatabaseBackend.write]의 트랜잭션 안에서 쓰는 연결. */
+public interface DbWriter {
+    /** 문장 하나를 실행하고 바뀐 행 수를 돌려준다. 행을 돌려주는 문장은 실패한다. @throws DatabaseSqlException */
+    public fun execute(sql: String, args: List<DbValue>): Long
+
+    /** 같은 문장을 [rows]의 인자마다 실행한다. 구현은 문장을 한 번만 컴파일해도 된다. @throws DatabaseSqlException */
+    public fun executeEach(sql: String, rows: List<List<DbValue>>) {
+        rows.forEach { execute(sql, it) }
+    }
+
+    /** [DatabaseBackend.query]와 같지만 이 트랜잭션 안에서 읽는다. @throws DatabaseSqlException */
+    public fun query(sql: String, args: List<DbValue>, maxRows: Int): DbResult
 }
 
 /** 테이블 또는 뷰 하나. [rows]는 뷰면 null(세려면 뷰의 쿼리를 다 돌려야 한다). */
@@ -110,7 +133,7 @@ public object Databases {
         return DbTable(
             name = name,
             view = view,
-            withoutRowId = !view && WITHOUT_ROWID.containsMatchIn(row[2].text().orEmpty()),
+            withoutRowId = !view && isWithoutRowId(row[2].text().orEmpty()),
             columns = columns(backend, database, name),
             rows = if (view) null else (backend.query(database, "SELECT count(*) FROM ${quote(name)}", emptyList(), 1).rows.single().single() as DbValue.Integer).value,
         )
@@ -123,9 +146,8 @@ public object Databases {
      */
     public suspend fun rows(backend: DatabaseBackend, database: String, table: String, limit: Int, offset: Long): DbRows {
         val info = table(backend, database, table) ?: throw NoSuchElementException("No table '$table' in '$database'.")
-        // 열 이름이 rowid를 가리면 다른 별칭을 쓴다. 셋 다 가려지면 rowid를 읽을 수 없다.
-        val names = info.columns.mapTo(HashSet()) { it.name.lowercase() }
-        val rowId = if (info.view || info.withoutRowId) null else ROWID_ALIASES.firstOrNull { it !in names }
+        // 열 이름이 rowid를 가리면 다른 별칭을 쓴다.
+        val rowId = if (info.view || info.withoutRowId) null else rowIdAlias(info.columns.map { it.name })
         val sql = buildString {
             append("SELECT ")
             if (rowId != null) append("$rowId, ")
@@ -158,7 +180,16 @@ public object Databases {
             )
         }
 
-    private fun DbValue.text(): String? = (this as? DbValue.Text)?.value
+    /** CREATE TABLE 문이 WITHOUT ROWID 테이블을 만드는지. */
+    internal fun isWithoutRowId(createSql: String): Boolean = WITHOUT_ROWID.containsMatchIn(createSql)
+
+    /** 열 이름이 가리지 않은 rowid 별칭. 셋 다 가려지면 null(rowid를 읽을 수 없다). */
+    internal fun rowIdAlias(columns: List<String>): String? {
+        val names = columns.mapTo(HashSet()) { it.lowercase() }
+        return ROWID_ALIASES.firstOrNull { it !in names }
+    }
+
+    internal fun DbValue.text(): String? = (this as? DbValue.Text)?.value
 
     private const val MASTER = "SELECT type, name, sql FROM sqlite_master WHERE type IN ('table', 'view')"
     private val WITHOUT_ROWID = Regex("""\)\s*WITHOUT\s+ROWID\s*;?\s*$""", RegexOption.IGNORE_CASE)

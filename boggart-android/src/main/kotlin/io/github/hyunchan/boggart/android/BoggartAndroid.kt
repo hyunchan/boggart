@@ -17,6 +17,8 @@ import io.github.hyunchan.boggart.android.overlay.OverlayPlacement
 import io.github.hyunchan.boggart.control.BoggartControl
 import io.github.hyunchan.boggart.control.BoggartMcp
 import io.github.hyunchan.boggart.control.DatabaseBackend
+import io.github.hyunchan.boggart.control.DatabaseEditor
+import io.github.hyunchan.boggart.control.MemoryDatabaseSnapshots
 import io.github.hyunchan.boggart.control.StorageBackend
 import io.github.hyunchan.boggart.control.StorageEditor
 import io.github.hyunchan.boggart.control.StorageKind
@@ -58,6 +60,10 @@ public object BoggartAndroid {
 
     /** `filesDir` 아래 Boggart 전용 디렉토리 이름. */
     internal const val FILES_DIR = "boggart"
+
+    /** [FILES_DIR] 아래 데이터베이스 스냅숏 디렉토리. */
+    private const val DATABASE_SNAPSHOTS_DIR = "db-snapshots"
+
     internal const val PRESET_OVERRIDES_FILE = "preset-overrides.json"
     internal const val SAVED_RULES_FILE = "saved-rules.json"
     internal const val PREFS_JOURNAL_FILE = "prefs-originals.json"
@@ -210,6 +216,22 @@ public object BoggartAndroid {
     @InternalBoggartApi
     public fun registerDatabases(backend: DatabaseBackend) {
         databaseBackend = backend
+    }
+
+    /** [databaseBackend]의 편집기와 그 스냅숏을 둔 디렉토리(메모리면 null). 둘 중 하나가 바뀌면 새로 만든다. */
+    private var databaseEditor: Pair<DatabaseEditor, File?>? = null
+
+    /**
+     * 데이터베이스 편집기. 원격 제어가 요청마다 부른다. 등록이 없으면 null.
+     * 스냅숏은 저장 설정([Config.persistence])이 켜져 있으면 파일에 두어 앱을 다시 시작한 뒤에도 되돌릴 수 있다.
+     */
+    internal fun databaseEditor(): DatabaseEditor? {
+        val backend = databaseBackend ?: return null
+        val dir = installedApp?.takeIf { storagePersistence }?.let { File(File(it.filesDir, FILES_DIR), DATABASE_SNAPSHOTS_DIR) }
+        return synchronized(this) {
+            databaseEditor?.takeIf { (editor, editorDir) -> editor.backend === backend && editorDir == dir }?.first
+                ?: DatabaseEditor(backend, dir?.let(::FileDatabaseSnapshots) ?: MemoryDatabaseSnapshots()).also { databaseEditor = it to dir }
+        }
     }
 
     /** 프리셋 규칙. 설치 전이거나 `loadAssets = false`면 null. */
@@ -414,7 +436,7 @@ public object BoggartAndroid {
             storage = { storageEditors() },
             restartApp = { installedApp?.let { AppRestart.restartLater(it, RESTART_DELAY_MS) } ?: false },
             storagePresets = { storagePresets() },
-            databases = { databaseBackend },
+            databases = { databaseEditor() },
         )
         val server = ControlServer(socketName, control, BoggartMcp(control)) { message, error -> Log.w(TAG, message, error) }
         if (!server.start()) return null

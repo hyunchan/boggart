@@ -24,12 +24,13 @@ class BoggartControlDatabaseTest {
             "INSERT INTO star VALUES (1, 100, 'first'), (2, 200, NULL), (5, 500, 'x')",
         )
     }
+    private val editor = DatabaseEditor(backend)
     private var registered = true
     private val temporary = TemporaryRuleSource()
     private val control = BoggartControl(
         BoggartEngine(RuleRepository(listOf(temporary))),
         temporary,
-        databases = { backend.takeIf { registered } },
+        databases = { editor.takeIf { registered } },
     )
 
     private suspend fun call(method: String, target: String, body: String? = null): Pair<Int, JsonObject> =
@@ -92,6 +93,51 @@ class BoggartControlDatabaseTest {
         // WITH로 시작하는 DELETE는 첫 키워드로 막지 못하지만 트랜잭션을 되돌려 남지 않는다.
         call("POST", "/db/todos.db/query", """{"sql":"WITH x AS (SELECT 1) DELETE FROM star"}""")
         assertEquals("[[3]]", call("POST", "/db/todos.db/query", """{"sql":"SELECT count(*) FROM star"}""").second.getValue("rows").toString())
+    }
+
+    @Test
+    fun `executes a write, marks the database changed and restores it`() = runTest {
+        val (status, body) = call("POST", "/db/todos.db/execute", """{"sql":"UPDATE star SET note = ? WHERE starred_at >= ?","args":["edited",200]}""")
+        assertEquals(200, status, body.toString())
+        assertEquals("""{"database":"todos.db","changed":2,"snapshotTaken":true}""", body.toString())
+        assertEquals(
+            """{"database":"todos.db","changed":1,"snapshotTaken":false}""",
+            call("POST", "/db/todos.db/execute", """{"sql":"DELETE FROM star WHERE todo_id = 1"}""").second.toString(),
+        )
+        val changed = call("GET", "/db").second.getValue("databases").jsonArray.associate {
+            it.jsonObject.getValue("name").jsonPrimitive.content to it.jsonObject.getValue("changed").jsonPrimitive.boolean
+        }
+        assertEquals(mapOf("cache" to false, "todos.db" to true), changed)
+
+        val restored = call("POST", "/storage/restore").second
+        assertEquals("""{"restored":[],"databases":["todos.db"]}""", restored.toString())
+        assertEquals(
+            """[[1,"first"],[2,null],[5,"x"]]""",
+            call("POST", "/db/todos.db/query", """{"sql":"SELECT todo_id, note FROM star"}""").second.getValue("rows").toString(),
+        )
+    }
+
+    @Test
+    fun `reset restores databases too`() = runTest {
+        call("POST", "/db/todos.db/execute", """{"sql":"DELETE FROM star"}""")
+        val body = call("POST", "/reset").second
+        assertEquals("""["todos.db"]""", body.getValue("databasesRestored").toString())
+        assertEquals("[[3]]", call("POST", "/db/todos.db/query", """{"sql":"SELECT count(*) FROM star"}""").second.getValue("rows").toString())
+
+        registered = false
+        assertEquals("null", call("POST", "/reset").second.getValue("databasesRestored").toString())
+    }
+
+    @Test
+    fun `execute only changes rows`() = runTest {
+        for (sql in listOf("SELECT * FROM star", "DROP TABLE star", "CREATE TABLE x (a)", "ALTER TABLE star ADD COLUMN y", "PRAGMA user_version = 3", "VACUUM")) {
+            assertEquals("NOT_A_WRITE", call("POST", "/db/todos.db/execute", """{"sql":"$sql"}""").second.errorCode(), sql)
+        }
+        assertEquals(400, call("POST", "/db/todos.db/execute", """{"sql":"DELETE FROM star; DROP TABLE star"}""").first)
+        assertEquals(400, call("POST", "/db/todos.db/execute", """{"sql":"DELETE FROM star","limit":1}""").first)
+        val sqlError = call("POST", "/db/todos.db/execute", """{"sql":"INSERT INTO star (todo_id) VALUES (9)"}""")
+        assertEquals("SQL_ERROR", sqlError.second.errorCode())
+        assertFalse(editor.changed("todos.db"))
     }
 
     @Test

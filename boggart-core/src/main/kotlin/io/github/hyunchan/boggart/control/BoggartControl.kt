@@ -18,6 +18,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
@@ -40,7 +41,7 @@ import kotlinx.serialization.json.putJsonObject
  * @param restartApp 앱을 다시 시작하도록 예약한다. 응답이 나간 뒤에 다시 시작해야 하므로 바로 돌아온다.
  *   앱이 화면에 보이지 않아 다시 띄울 수 없으면 false. 다시 시작을 지원하지 않는 플랫폼이면 null.
  * @param storagePresets 빌드에 넣은 저장소 프리셋([StoragePresetsJson]). 형식이 틀리면 [IllegalArgumentException]을 던진다.
- * @param databases 앱이 등록한 데이터베이스. 등록이 없으면 null.
+ * @param databases 앱이 등록한 데이터베이스의 편집기. 등록이 없으면 null.
  */
 public class BoggartControl(
     private val engine: BoggartEngine = Boggart.engine,
@@ -51,7 +52,7 @@ public class BoggartControl(
     private val storage: () -> Map<String, StorageEditor> = { emptyMap() },
     private val restartApp: (() -> Boolean)? = null,
     private val storagePresets: suspend () -> List<StoragePreset> = { emptyList() },
-    private val databases: () -> DatabaseBackend? = { null },
+    private val databases: () -> DatabaseEditor? = { null },
 ) {
     private val log get() = engine.exchangeLog
 
@@ -120,7 +121,8 @@ public class BoggartControl(
             "POST",
             "/reset",
             "Start a clean test: remove every temporary rule, clear captured calls, restart every sequence rule, " +
-                "put back every stored value Boggart changed, turn off the network delay and set the mode to active. Saved rules and preset toggles stay.",
+                "put back every stored value and database Boggart changed, turn off the network delay and set the mode to active. " +
+                "Saved rules and preset toggles stay.",
             tool = ControlTool("boggart_reset"),
         ) { reset() },
         ControlCommand(
@@ -311,7 +313,7 @@ public class BoggartControl(
             "storage.restore",
             "POST",
             "/storage/restore",
-            "Put back every saved value Boggart changed, in every storage kind, including after an app restart. reset does this too.",
+            "Put back every saved value and database Boggart changed, in every storage kind, including after an app restart. reset does this too.",
         ) { restoreStorage() },
         ControlCommand(
             "storage.clear",
@@ -336,7 +338,7 @@ public class BoggartControl(
             "/db",
             "Every database the app registered with withBoggart(), with its tables and views: each column's declared type, " +
                 "notNull and primaryKey (position in the key, 0 if not part of it), and each table's row count. " +
-                "Room's own tables are left out.",
+                "Room's own tables are left out. 'changed' is true if Boggart wrote to the database and it hasn't been restored.",
             tool = ControlTool("boggart_get_databases"),
         ) { listDatabases() },
         ControlCommand(
@@ -381,6 +383,31 @@ public class BoggartControl(
                 requiredBody = listOf("sql"),
             ),
         ) { queryDatabase(it) },
+        ControlCommand(
+            "db.execute",
+            "POST",
+            "/db/{database}/execute",
+            "Change rows with one SQL statement (INSERT, UPDATE, DELETE, REPLACE, or WITH ... before one of them) on a registered " +
+                "database. The app sees the change right away (Room flows and LiveData update). Before Boggart first writes to a " +
+                "database it saves a snapshot of every table; POST /storage/restore or reset puts that snapshot back, so rows the " +
+                "app wrote since then go too. Schema changes (CREATE, DROP, ALTER) aren't allowed. Returns 'changed', the number of rows.",
+            params = listOf(DATABASE_PARAM),
+            body = """{"sql": "UPDATE ...", "args"?: [values]}""",
+            tool = ControlTool(
+                "boggart_execute_sql",
+                bodyProperties = mapOf(
+                    "sql" to buildJsonObject {
+                        put("type", "string")
+                        put("description", "One INSERT, UPDATE, DELETE or REPLACE statement. Table and column names are in boggart_get_databases.")
+                    },
+                    "args" to buildJsonObject {
+                        put("type", "array")
+                        put("description", "Values for the ? placeholders, in order: strings, numbers, true/false, null.")
+                    },
+                ),
+                requiredBody = listOf("sql"),
+            ),
+        ) { executeSql(it) },
     )
 
     /** [request]를 처리한다. 실패도 예외가 아니라 오류 응답으로 돌려준다. */
@@ -532,7 +559,13 @@ public class BoggartControl(
         engine.delayMs = 0
         val editors = storage().values
         val restored = if (editors.isEmpty()) null else editors.sumOf { it.restore().size }
-        return JsonObject(status() + ("storageRestored" to (restored?.let(::JsonPrimitive) ?: JsonNull)))
+        val databases = databases()?.restoreAll()
+        return buildJsonObject {
+            status().forEach { (key, value) -> put(key, value) }
+            put("storageRestored", restored?.let(::JsonPrimitive) ?: JsonNull)
+            put("databasesRestored", databases?.let { JsonArray(it.restored.map(::JsonPrimitive)) } ?: JsonNull)
+            databases?.let { putDatabaseErrors(it) }
+        }
     }
 
     // ---- 호출 ----
@@ -856,7 +889,17 @@ public class BoggartControl(
 
     private suspend fun restoreStorage(): JsonObject {
         val restored = storage().flatMap { (kind, editor) -> editor.restore().map { it.toJson(kind) } }
-        return buildJsonObject { put("restored", JsonArray(restored)) }
+        val databases = databases()?.restoreAll()
+        return buildJsonObject {
+            put("restored", JsonArray(restored))
+            put("databases", JsonArray(databases?.restored.orEmpty().map(::JsonPrimitive)))
+            databases?.let { putDatabaseErrors(it) }
+        }
+    }
+
+    /** 되돌리지 못한 데이터베이스가 있으면 이름 → 이유. */
+    private fun JsonObjectBuilder.putDatabaseErrors(result: DatabaseRestore) {
+        if (result.failed.isNotEmpty()) put("databaseErrors", JsonObject(result.failed.mapValues { JsonPrimitive(it.value) }))
     }
 
     private suspend fun clearFile(call: ControlCall): JsonObject {
@@ -875,7 +918,8 @@ public class BoggartControl(
     // ---- 데이터베이스 ----
 
     private suspend fun listDatabases(): JsonObject {
-        val backend = databases() ?: return buildJsonObject { put("databases", JsonArray(emptyList())) }
+        val editor = databases() ?: return buildJsonObject { put("databases", JsonArray(emptyList())) }
+        val backend = editor.backend
         return buildJsonObject {
             put(
                 "databases",
@@ -883,6 +927,7 @@ public class BoggartControl(
                     backend.databases().sorted().map { name ->
                         buildJsonObject {
                             put("name", name)
+                            put("changed", editor.changed(name))
                             try {
                                 put("tables", JsonArray(Databases.tables(backend, name).map(DbJson::table)))
                             } catch (e: IllegalArgumentException) {
@@ -900,7 +945,8 @@ public class BoggartControl(
     }
 
     private suspend fun tableRows(call: ControlCall): JsonObject {
-        val (backend, database) = call.database()
+        val (editor, database) = call.database()
+        val backend = editor.backend
         val table = call.pathParams.getValue("table")
         val limit = call.longParam("limit") ?: DEFAULT_PAGE_ROWS.toLong()
         val offset = call.longParam("offset") ?: 0
@@ -925,33 +971,20 @@ public class BoggartControl(
     }
 
     private suspend fun queryDatabase(call: ControlCall): JsonObject {
-        val (backend, database) = call.database()
+        val (editor, database) = call.database()
         val body = call.jsonBody()
         requireOnlyKeys(body, "sql", "args", "limit")
-        val sql = (body["sql"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: throw badRequest("Body needs 'sql', a string.")
-        val keyword = try {
-            SqlText.singleStatementKeyword(sql)
-        } catch (e: IllegalArgumentException) {
-            throw badRequest(e.message.orEmpty())
-        } ?: throw badRequest("'sql' is empty.")
-        if (keyword !in READ_KEYWORDS) {
-            throw ControlException(400, "NOT_A_QUERY", "query only reads data. Start the statement with ${READ_KEYWORDS.joinToString(", ")}.")
+        val sql = sqlOf(body)
+        if (keywordOf(sql) !in READ_KEYWORDS) {
+            throw ControlException(400, "NOT_A_QUERY", "query only reads data. Start the statement with ${READ_KEYWORDS.joinToString(", ")}. Use execute to change rows.")
         }
-        val args = when (val given = body["args"]) {
-            null -> emptyList()
-            is JsonArray -> try {
-                given.map(DbJson::arg)
-            } catch (e: IllegalArgumentException) {
-                throw badRequest(e.message.orEmpty())
-            }
-            else -> throw badRequest("'args' must be an array.")
-        }
+        val args = argsOf(body)
         val limit = when (val given = body["limit"]) {
             null -> DEFAULT_QUERY_ROWS
             else -> (given as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.takeIf { it in 1..MAX_QUERY_ROWS }?.toInt()
                 ?: throw badRequest("'limit' must be a whole number from 1 to $MAX_QUERY_ROWS.")
         }
-        val result = usingDatabase { backend.query(database, sql, args, limit) }
+        val result = usingDatabase { editor.backend.query(database, sql, args, limit) }
         return buildJsonObject {
             put("database", database)
             put("columns", JsonArray(result.columns.map(::JsonPrimitive)))
@@ -960,15 +993,57 @@ public class BoggartControl(
         }
     }
 
-    private suspend fun ControlCall.database(): Pair<DatabaseBackend, String> {
-        val backend = databases() ?: throw ControlException(
+    private suspend fun executeSql(call: ControlCall): JsonObject {
+        val (editor, database) = call.database()
+        val body = call.jsonBody()
+        requireOnlyKeys(body, "sql", "args")
+        val sql = sqlOf(body)
+        if (keywordOf(sql) !in WRITE_KEYWORDS) {
+            throw ControlException(
+                400,
+                "NOT_A_WRITE",
+                "execute only changes rows: start the statement with ${WRITE_KEYWORDS.joinToString(", ")}. " +
+                    "Use query to read. Schema changes (CREATE, DROP, ALTER) aren't allowed.",
+            )
+        }
+        val args = argsOf(body)
+        val result = usingDatabase { editor.execute(database, sql, args) }
+        return buildJsonObject {
+            put("database", database)
+            put("changed", result.changedRows)
+            put("snapshotTaken", result.snapshotTaken)
+        }
+    }
+
+    private fun sqlOf(body: JsonObject): String =
+        (body["sql"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: throw badRequest("Body needs 'sql', a string.")
+
+    /** 문장이 하나인지 확인한 첫 키워드. */
+    private fun keywordOf(sql: String): String = try {
+        SqlText.singleStatementKeyword(sql)
+    } catch (e: IllegalArgumentException) {
+        throw badRequest(e.message.orEmpty())
+    } ?: throw badRequest("'sql' is empty.")
+
+    private fun argsOf(body: JsonObject): List<DbValue> = when (val given = body["args"]) {
+        null -> emptyList()
+        is JsonArray -> try {
+            given.map(DbJson::arg)
+        } catch (e: IllegalArgumentException) {
+            throw badRequest(e.message.orEmpty())
+        }
+        else -> throw badRequest("'args' must be an array.")
+    }
+
+    private suspend fun ControlCall.database(): Pair<DatabaseEditor, String> {
+        val editor = databases() ?: throw ControlException(
             409,
             "DATABASE_DISABLED",
             "No database is registered in this app. Register a Room database with withBoggart() from boggart-room.",
         )
         val name = pathParams.getValue("database")
-        if (name !in backend.databases()) throw ControlException(404, "DATABASE_NOT_FOUND", "No database '$name'. GET /db lists them.")
-        return backend to name
+        if (name !in editor.backend.databases()) throw ControlException(404, "DATABASE_NOT_FOUND", "No database '$name'. GET /db lists them.")
+        return editor to name
     }
 
     /** 백엔드 약속의 실패를 응답으로 바꾼다. 열 수 없는 데이터베이스는 409, SQL 오류는 400. */
@@ -1054,6 +1129,7 @@ public class BoggartControl(
         const val DEFAULT_QUERY_ROWS = 100
         const val MAX_QUERY_ROWS = 1000
         val READ_KEYWORDS = listOf("SELECT", "WITH", "VALUES", "EXPLAIN")
+        val WRITE_KEYWORDS = listOf("INSERT", "UPDATE", "DELETE", "REPLACE", "WITH")
         val VALUE_BODY = """{"type"?: ${PrefValue.TYPE_NAMES.joinToString(" | ") { "\"$it\"" }}, "value": <value>}"""
         const val RULE_BODY = """A rule as in rules.json: {"name"?, "matcher"?: {"method", "host", "path", "query", "headers"}, """ +
             """"override": {"type": "replace" | "patch" | "jsonPatch" | "fail", ...}, "enabled"?}. The id comes from the path."""

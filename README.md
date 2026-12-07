@@ -304,7 +304,7 @@ The same is available over [remote control](#controlling-boggart-from-the-comman
 | `PUT /storage/{kind}/{file}/{key}` | `{"value": false}` sets a value. A new key needs a `type`: `string`, `int`, `long`, `float`, `double` (DataStore only), `boolean` or `stringSet` (an array of strings). An existing key keeps its type. A DataStore `byteArray` is shown as base64 and can't be changed, only deleted and restored |
 | `DELETE /storage/{kind}/{file}/{key}` | Removes a key, as if the app had never written it |
 | `DELETE /storage/{kind}/{file}` | Removes every key in a file |
-| `POST /storage/restore` | Puts back every value Boggart changed |
+| `POST /storage/restore` | Puts back every value Boggart changed, and every [Room database](#room-databases) it changed |
 | `POST /storage/presets/{id}` | Applies a [storage preset](#storage-presets). `applied` lists each key it changed, with its value before. If any value can't be written, nothing is (409 with the reasons) |
 | `POST /app/restart` | Restarts the app so values read at startup take effect. The app must be on screen (409 `APP_NOT_VISIBLE` otherwise, since Android doesn't let a background app reopen itself). Poll `GET /status` until it answers again |
 
@@ -359,26 +359,30 @@ The presets appear at the top of the **Storage** tab. Tap one to see what it cha
 
 ### Room databases
 
-Boggart can also show what's in a Room database and run read-only SQL on it. Like DataStore, it needs one call where you build the database: add `boggart-room` ([dependencies](#1-add-the-dependencies)) and wrap it. `boggart-noop` has the same function.
+Boggart can also show what's in a Room database, run SQL on it and put it back afterwards. Like DataStore, it needs one call where you build the database: add `boggart-room` ([dependencies](#1-add-the-dependencies)) and wrap it. `boggart-noop` has the same function.
 
 ```kotlin
 val db = Room.databaseBuilder(context, AppDatabase::class.java, "app.db").build().withBoggart()  // shown as "app.db"
 ```
 
-The name defaults to the database file name. An in-memory database needs one: `withBoggart("cache")`. Boggart uses the app's own connection rather than opening the file again. Databases built with `setDriver()` aren't supported yet; `GET /db` lists them with the reason.
+The name defaults to the database file name. An in-memory database needs one: `withBoggart("cache")`. Boggart uses the app's own connection rather than opening the file again, so a change shows up at once in the app's flows and LiveData. Databases built with `setDriver()` aren't supported yet; `GET /db` lists them with the reason.
 
 | Command | What it does |
 |---|---|
 | `GET /db` | Every registered database with its tables and views: each column's declared type, `notNull` and `primaryKey` (its position in the key, 0 if not part of it), and each table's row count. Room's own tables are left out |
 | `GET /db/{database}/tables/{table}` | One page of rows in rowid order. `limit` (default 50, up to 500) and `offset` pick the page. `rowids` gives each row's rowid |
 | `POST /db/{database}/query` | `{"sql": "SELECT …", "args": [42], "limit": 100}` runs one `SELECT` (or `WITH`, `VALUES`, `EXPLAIN`) statement and returns `columns` and `rows`. `?` placeholders take `args` in order. `truncated` is true if there were more rows than `limit` (up to 1000). The statement runs in a transaction that is rolled back, so it never changes data |
+| `POST /db/{database}/execute` | `{"sql": "UPDATE …", "args": […]}` runs one `INSERT`, `UPDATE`, `DELETE` or `REPLACE` statement and returns `changed`, the number of rows. Schema changes (`CREATE`, `DROP`, `ALTER`) aren't allowed |
 
 ```bash
 curl localhost:8765/db
 curl -X POST localhost:8765/db/app.db/query -d '{"sql": "SELECT id, name FROM user WHERE id = ?", "args": [42]}'
+curl -X POST localhost:8765/db/app.db/execute -d '{"sql": "UPDATE user SET premium = 1 WHERE id = ?", "args": [42]}'
 ```
 
-Each row is an array in column order. A BLOB is shown as `{"blob": "<base64>"}`.
+Each row is an array in column order. A BLOB is shown as `{"blob": "<base64>"}`, and an argument can be one too.
+
+Before Boggart first changes a database, it saves a copy of every table's rows, and `GET /db` marks the database `"changed": true`. `POST /storage/restore` or `POST /reset` puts that copy back in one transaction, which also undoes rows the app wrote since. The copy is kept in the app's files, so it works after the app restarts (in memory with `persistence = false`). Copying takes longer for a large database. Full-text search (FTS) tables aren't copied; one that indexes another table follows it back.
 
 ## Controlling Boggart from the command line
 
@@ -408,7 +412,7 @@ The exact `adb forward` line is also printed to logcat under the `Boggart` tag. 
 | `POST /rules/import?target=&replace=` | Applies a whole rules document, e.g. one test scenario |
 | `GET /mode`, `PUT /mode` | `{"mode": "offline"}`. One of `active`, `paused`, `offline`, `off` |
 | `GET /delay`, `PUT /delay` | `{"delayMs": 3000}` makes every call that much slower, 0 to 60000. `0` turns it off |
-| `POST /reset` | Removes temporary rules, clears captured calls, starts sequences over, puts back stored values Boggart changed, turns the delay off and sets the mode back to `active` |
+| `POST /reset` | Removes temporary rules, clears captured calls, starts sequences over, puts back stored values and databases Boggart changed, turns the delay off and sets the mode back to `active` |
 
 A typical test step:
 
@@ -434,7 +438,7 @@ The same socket also speaks [MCP](https://modelcontextprotocol.io) at `/mcp`, so
 claude mcp add --transport http boggart http://localhost:8765/mcp
 ```
 
-Other clients that support Streamable HTTP servers take the same URL. The tools are `boggart_status`, `boggart_set_mode`, `boggart_set_delay`, `boggart_reset`, `boggart_restart_app`, `boggart_list_calls`, `boggart_get_call`, `boggart_wait_for_call`, `boggart_list_rules`, `boggart_put_rule`, `boggart_set_rule_enabled`, `boggart_delete_rule`, `boggart_import_rules`, `boggart_get_storage`, `boggart_put_value`, `boggart_delete_value`, `boggart_apply_storage_preset`, `boggart_get_databases` and `boggart_query_database`. The server keeps no session, so it keeps working after the app restarts as long as the forward is in place. Run `adb forward` again after reconnecting the device.
+Other clients that support Streamable HTTP servers take the same URL. The tools are `boggart_status`, `boggart_set_mode`, `boggart_set_delay`, `boggart_reset`, `boggart_restart_app`, `boggart_list_calls`, `boggart_get_call`, `boggart_wait_for_call`, `boggart_list_rules`, `boggart_put_rule`, `boggart_set_rule_enabled`, `boggart_delete_rule`, `boggart_import_rules`, `boggart_get_storage`, `boggart_put_value`, `boggart_delete_value`, `boggart_apply_storage_preset`, `boggart_get_databases`, `boggart_query_database` and `boggart_execute_sql`. The server keeps no session, so it keeps working after the app restarts as long as the forward is in place. Run `adb forward` again after reconnecting the device.
 
 **Choosing between curl and MCP.** Agents that can run shell commands (such as Claude Code) and test scripts can use every feature with the curl commands above. MCP is useful in clients without a shell, or when you want inputs checked against the rule schema. The tool definitions, rule schema included, come to about 21 KB, and depending on the client they may stay in the session's context throughout.
 
@@ -532,6 +536,8 @@ The ☆ next to each to-do stars it in a Room table `star` in the database `samp
 
 ```bash
 curl -X POST localhost:8765/db/sample.db/query -d '{"sql": "SELECT * FROM star"}'
+curl -X POST localhost:8765/db/sample.db/execute -d '{"sql": "DELETE FROM star"}'   # the stars go at once
+curl -X POST localhost:8765/storage/restore                                        # and come back
 ```
 
 ## Known limitations
