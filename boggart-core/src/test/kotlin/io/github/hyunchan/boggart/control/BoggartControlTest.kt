@@ -306,6 +306,10 @@ class BoggartControlTest {
         assertEquals("user 404", temporary.rules.value.single().id)
         capture("/a%20b")
         assertEquals(1, (ok("GET", "/calls?path=%2Fa%2520b").getValue("calls") as JsonArray).size)
+        // 원격 제어 요청은 클라이언트가 만든 것이라 깨진 %XX를 고쳐 보내게 거절한다.
+        val malformed = control.handle(ControlRequest("GET", "/calls?path=100%"))
+        assertEquals(400, malformed.status)
+        assertEquals("BAD_REQUEST", malformed.body.errorCode())
     }
 
     @Test

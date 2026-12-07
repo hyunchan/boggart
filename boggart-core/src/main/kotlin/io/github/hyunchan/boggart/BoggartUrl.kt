@@ -1,7 +1,5 @@
 package io.github.hyunchan.boggart
 
-import java.net.URLDecoder
-
 /**
  * 네트워크 라이브러리 독립 URL 표현.
  *
@@ -74,7 +72,7 @@ public data class BoggartUrl(
             return result
         }
 
-        private fun decode(s: String): String =
-            runCatching { URLDecoder.decode(s, Charsets.UTF_8) }.getOrDefault(s)
+        /** 앱이 보낸 URL이라 거절하지 않는다. 깨진 %XX는 그 자리만 그대로 둔다. */
+        private fun decode(s: String): String = checkNotNull(PercentEncoding.decode(s, plusIsSpace = true, lenient = true))
     }
 }

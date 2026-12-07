@@ -321,13 +321,13 @@ public class BoggartEngine(
         } catch (_: JsonPatchException) {
             return null
         }
-        return patched.toString().toByteArray(Charsets.UTF_8)
+        return patched.toString().encodeToByteArray()
     }
 
     /** bodyFile을 해석하지 못하면 null. */
     private suspend fun buildReplacement(override: Override.Replace): BoggartResponse? {
         val body = when {
-            override.body != null -> override.body.toByteArray(Charsets.UTF_8)
+            override.body != null -> override.body.encodeToByteArray()
             override.bodyFile != null -> bodyFileResolver?.resolve(override.bodyFile) ?: return null
             else -> null
         }

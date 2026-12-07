@@ -17,9 +17,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
-import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
-import java.nio.charset.CodingErrorAction
 import kotlin.io.encoding.Base64
 
 /** 제어 응답의 JSON 표현. 에이전트가 읽기 쉽도록 바디는 JSON·텍스트·base64 중 하나로 풀어 싣는다. */
@@ -114,11 +111,7 @@ internal object ControlJson {
     }
 
     private fun utf8OrNull(bytes: ByteArray): String? = try {
-        Charsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(bytes))
-            .toString()
+        bytes.decodeToString(throwOnInvalidSequence = true)
     } catch (_: CharacterCodingException) {
         null
     }

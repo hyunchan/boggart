@@ -18,7 +18,7 @@ internal object StrictJson {
 
     fun parse(bytes: ByteArray): JsonElement? {
         val element = try {
-            Json.parseToJsonElement(bytes.toString(Charsets.UTF_8))
+            Json.parseToJsonElement(bytes.decodeToString())
         } catch (_: SerializationException) {
             return null
         }

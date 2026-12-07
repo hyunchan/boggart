@@ -38,7 +38,7 @@ public data class BoggartResponse(
     val body: ByteArray? = null,
     val mediaType: String? = null,
 ) {
-    public fun bodyAsString(): String? = body?.toString(Charsets.UTF_8)
+    public fun bodyAsString(): String? = body?.decodeToString()
 
     override fun equals(other: Any?): Boolean =
         other is BoggartResponse &&
