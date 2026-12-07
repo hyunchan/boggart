@@ -67,12 +67,12 @@ Boggart is on Maven Central, and the [release notes](https://github.com/hyunchan
 
 ```kotlin
 dependencies {
-    debugImplementation("io.github.hyunchan.boggart:boggart-android:0.10.0")
-    debugImplementation("io.github.hyunchan.boggart:boggart-okhttp:0.10.0") // if you use OkHttp or Retrofit
-    debugImplementation("io.github.hyunchan.boggart:boggart-ktor:0.10.0")   // if you use Ktor
-    debugImplementation("io.github.hyunchan.boggart:boggart-datastore:0.10.0") // if you use Preferences DataStore
-    debugImplementation("io.github.hyunchan.boggart:boggart-room:0.10.0")      // if you use Room
-    releaseImplementation("io.github.hyunchan.boggart:boggart-noop:0.10.0")
+    debugImplementation("io.github.hyunchan.boggart:boggart-android:0.10.1")
+    debugImplementation("io.github.hyunchan.boggart:boggart-okhttp:0.10.1") // if you use OkHttp or Retrofit
+    debugImplementation("io.github.hyunchan.boggart:boggart-ktor:0.10.1")   // if you use Ktor
+    debugImplementation("io.github.hyunchan.boggart:boggart-datastore:0.10.1") // if you use Preferences DataStore
+    debugImplementation("io.github.hyunchan.boggart:boggart-room:0.10.1")      // if you use Room
+    releaseImplementation("io.github.hyunchan.boggart:boggart-noop:0.10.1")
 }
 ```
 
