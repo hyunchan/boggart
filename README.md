@@ -367,7 +367,7 @@ val db = Room.databaseBuilder(context, AppDatabase::class.java, "app.db").build(
 
 The registered databases appear at the bottom of the **Storage** tab. Open one to see its tables, and a table to page through its rows. Tap a row to change its values (each cell keeps or changes its type: `INTEGER`, `REAL`, `TEXT` or `NULL`) or delete it. Views and BLOB cells are read-only. Changes go through the same snapshot as the commands below, so **Restore all** in the tab, or **Restore** on a database, puts it back.
 
-The name defaults to the database file name. An in-memory database needs one: `withBoggart("cache")`. Boggart uses the app's own connection rather than opening the file again, so a change shows up at once in the app's flows and LiveData. Databases built with `setDriver()` aren't supported yet; `GET /db` lists them with the reason.
+The name defaults to the database file name. An in-memory database needs one: `withBoggart("cache")`. Boggart uses the app's own connection rather than opening the file again, so a change shows up at once in the app's flows and LiveData. `boggart-room` doesn't add Room to your app; it uses the version you already have, from Room 2.0 (AndroidX) on. Databases built with `setDriver()` aren't supported yet; `GET /db` lists them with the reason.
 
 | Command | What it does |
 |---|---|
