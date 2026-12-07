@@ -13,12 +13,21 @@ internal sealed interface Screen {
     /** 저장된 파일 하나. [kind]는 저장 방식([io.github.hyunchan.boggart.control.StorageKind])이다. */
     data class StorageFile(val kind: String, val name: String) : Screen
 
+    /** 등록한 데이터베이스 하나의 테이블 목록. */
+    data class Database(val name: String) : Screen
+
+    /** 데이터베이스 테이블 하나의 행. */
+    data class DatabaseTable(val database: String, val table: String) : Screen
+
     fun encode(): String = when (this) {
         is Home -> if (tab == HomeTab.Storage) "storage" else "calls"
         Rules -> "rules"
         is CallDetail -> "call:$id"
         is RuleEdit -> "rule:$ruleId"
         is StorageFile -> "file:$kind:$name"
+        is Database -> "db:$name"
+        // 이름에 ":"가 있어도 나눌 수 있게 데이터베이스 이름 길이를 앞에 둔다.
+        is DatabaseTable -> "table:${database.length}:$database$table"
     }
 
     companion object {
@@ -27,6 +36,12 @@ internal sealed interface Screen {
             value == "storage" -> Home(HomeTab.Storage)
             // 파일 이름에 ":"가 있어도 되게 저장 방식(첫 칸)만 떼어 낸다.
             value.startsWith("file:") -> value.removePrefix("file:").let { StorageFile(it.substringBefore(':'), it.substringAfter(':')) }
+            value.startsWith("db:") -> Database(value.removePrefix("db:"))
+            value.startsWith("table:") -> value.removePrefix("table:").let { rest ->
+                val length = rest.substringBefore(':').toIntOrNull()
+                val names = rest.substringAfter(':')
+                if (length == null || length > names.length) Home(HomeTab.Storage) else DatabaseTable(names.take(length), names.drop(length))
+            }
             value.startsWith("call:") -> value.substringAfter(':').toLongOrNull()?.let(::CallDetail) ?: Home()
             value.startsWith("rule:") -> RuleEdit(value.substringAfter(':'))
             else -> Home()

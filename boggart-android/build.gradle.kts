@@ -26,6 +26,11 @@ android {
     testOptions {
         unitTests.all { it.useJUnitPlatform() }
     }
+
+    // 데이터베이스 화면 테스트가 core의 테스트용 SQLite 백엔드를 쓴다.
+    sourceSets {
+        named("test") { kotlin.directories += "../boggart-core/src/testShared/kotlin" }
+    }
 }
 
 kotlin {
@@ -57,5 +62,6 @@ dependencies {
     testImplementation(kotlin("test-junit5"))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.sqlite.jdbc)
     testRuntimeOnly(libs.junit.platform.launcher)
 }

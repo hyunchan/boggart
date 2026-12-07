@@ -46,6 +46,11 @@ private val PREVIEW_FILES = StorageState(
     ),
     changedCount = 4,
     presets = PREVIEW_PRESETS,
+    databases = listOf(
+        DatabaseRow("app.db", 5, changed = true),
+        DatabaseRow("cache", null, changed = false, error = "Room databases built with setDriver() aren't supported yet."),
+    ),
+    changedDatabases = 1,
 )
 
 private val PREVIEW_ENTRIES = PrefsFileState(
@@ -68,7 +73,7 @@ private val PREVIEW_ENTRIES = PrefsFileState(
 private fun StoragePreview() {
     BoggartTheme {
         HomeContent(HomeTab.Storage, HomeTab.entries, onTab = {}, onBack = {}) { _, modifier ->
-            StorageContent(PREVIEW_FILES, onOpenFile = { _, _ -> }, onRestoreAll = {}, onRestartApp = {}, onOpenPreset = {}, onDismissPreset = {}, onApplyPreset = {}, modifier = modifier)
+            StorageContent(PREVIEW_FILES, onOpenFile = { _, _ -> }, onOpenDatabase = {}, onRestoreAll = {}, onRestartApp = {}, onOpenPreset = {}, onDismissPreset = {}, onApplyPreset = {}, modifier = modifier)
         }
     }
 }
@@ -83,6 +88,7 @@ private fun StoragePresetDialogPreview() {
                 presetProblems = listOf("The dataStore file 'userPrefs' isn't open yet. Open a screen of the app that uses it, then try again."),
             ),
             onOpenFile = { _, _ -> },
+            onOpenDatabase = {},
             onRestoreAll = {},
             onRestartApp = {},
             onOpenPreset = {},

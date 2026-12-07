@@ -7,6 +7,8 @@ import io.github.hyunchan.boggart.Override
 import io.github.hyunchan.boggart.RequestMatcher
 import io.github.hyunchan.boggart.Rule
 import io.github.hyunchan.boggart.android.BoggartAndroid
+import io.github.hyunchan.boggart.control.DatabaseEditor
+import io.github.hyunchan.boggart.control.DbValue
 import io.github.hyunchan.boggart.control.PrefValue
 import io.github.hyunchan.boggart.control.StorageEditor
 import io.github.hyunchan.boggart.control.StoragePreset
@@ -128,8 +130,20 @@ internal interface BoggartStore {
     /** Boggart가 바꾼 키 하나를 원래 값으로. */
     suspend fun restoreValue(kind: String, file: String, key: String)
 
-    /** Boggart가 바꾼 값을 모든 저장 방식에서 원래대로. 되돌린 키 수. */
+    /**
+     * Boggart가 바꾼 값을 모든 저장 방식에서, 바꾼 데이터베이스도 원래대로. 되돌린 키 수.
+     * 되돌리지 못한 데이터베이스가 있으면 나머지를 되돌린 뒤 [IllegalStateException](이유를 담은 메시지).
+     */
     suspend fun restoreAllStorage(): Int
+
+    /** 등록한 데이터베이스의 편집기. 원격 제어와 같은 인스턴스다. 등록이 없으면 null. */
+    val databases: DatabaseEditor?
+
+    /** [database]에서 데이터를 바꾸는 문장 하나를 실행하고 바뀐 행 수를 돌려준다. 화면을 떠나도 끝까지 쓴다. */
+    suspend fun executeSql(database: String, sql: String, args: List<DbValue>): Long
+
+    /** [database]를 Boggart가 처음 바꾸기 전으로. */
+    suspend fun restoreDatabase(database: String)
 
     /** 빌드에 넣은 저장소 프리셋. 형식이 틀리면 [IllegalArgumentException]. */
     suspend fun storagePresets(): List<StoragePreset>
@@ -139,6 +153,14 @@ internal interface BoggartStore {
 
     /** 앱을 다시 시작한다. 프로세스가 죽으므로 돌아오지 않는 것으로 본다. */
     fun restartApp()
+}
+
+/** [editors]와 [databases]를 모두 되돌린다. 되돌리지 못한 데이터베이스는 나머지를 끝낸 뒤 알린다. */
+internal suspend fun restoreAll(editors: Collection<StorageEditor>, databases: DatabaseEditor?): Int {
+    val restored = editors.sumOf { it.restore().size }
+    val failed = databases?.restoreAll()?.failed.orEmpty()
+    check(failed.isEmpty()) { failed.entries.joinToString("; ") { (name, reason) -> "$name: $reason" } }
+    return restored
 }
 
 /** [rules] 중 순차 응답 규칙의 다음 단계. id가 겹치면 엔진이 먼저 보는 규칙을 따른다. */
@@ -232,7 +254,16 @@ internal object GlobalBoggartStore : BoggartStore {
 
     override suspend fun restoreValue(kind: String, file: String, key: String) = outliving { editor(kind).restore(file, key) }.let { }
 
-    override suspend fun restoreAllStorage(): Int = outliving { storage.values.sumOf { it.restore().size } }
+    override suspend fun restoreAllStorage(): Int = outliving { restoreAll(storage.values, databases) }
+
+    override val databases: DatabaseEditor? get() = BoggartAndroid.databaseEditor()
+
+    override suspend fun executeSql(database: String, sql: String, args: List<DbValue>): Long =
+        outliving { database().execute(database, sql, args).changedRows }
+
+    override suspend fun restoreDatabase(database: String) = outliving { database().restore(database) }.let { }
+
+    private fun database(): DatabaseEditor = checkNotNull(databases) { "No database is registered" }
 
     override suspend fun storagePresets(): List<StoragePreset> = BoggartAndroid.storagePresets()
 

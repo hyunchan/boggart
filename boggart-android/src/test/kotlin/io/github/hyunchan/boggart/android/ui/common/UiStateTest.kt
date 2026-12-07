@@ -143,10 +143,14 @@ class UiStateTest {
             Screen.RuleEdit("a:b"),
             Screen.StorageFile("sharedPreferences", "com.example_preferences"),
             Screen.StorageFile("dataStore", "a:b"),
+            Screen.Database("app.db"),
+            Screen.DatabaseTable("a:b.db", "c:d"),
+            Screen.DatabaseTable("app.db", ""),
         ).forEach {
             assertEquals(it, Screen.decode(it.encode()))
         }
         assertEquals(Screen.Home(), Screen.decode("call:nope"))
+        assertEquals(Screen.Home(HomeTab.Storage), Screen.decode("table:99:app.db"))
     }
 
     @Test

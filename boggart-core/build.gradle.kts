@@ -21,6 +21,8 @@ kotlin {
     jvmToolchain(21)
     explicitApi()
     sourceSets.main { kotlin.srcDir(generateVersion) }
+    // 테스트용 SQLite 백엔드. boggart-android 화면 테스트도 같은 파일을 쓴다.
+    sourceSets.test { kotlin.srcDir("src/testShared/kotlin") }
 }
 
 dependencies {

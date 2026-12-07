@@ -347,4 +347,52 @@
     <plurals name="boggart_preset_applied">
         <item quantity="other">값 %d개를 바꿨습니다</item>
     </plurals>
+    <!-- 데이터베이스 -->
+    <string name="boggart_db_section">데이터베이스</string>
+    <plurals name="boggart_db_tables">
+        <item quantity="other">테이블 %d개</item>
+    </plurals>
+    <plurals name="boggart_db_columns">
+        <item quantity="other">열 %d개</item>
+    </plurals>
+    <plurals name="boggart_db_rows">
+        <item quantity="other">행 %d개</item>
+    </plurals>
+    <string name="boggart_db_changed">바뀜</string>
+    <string name="boggart_db_view">뷰</string>
+    <plurals name="boggart_db_changed_banner">
+        <item quantity="other">Boggart가 바꾼 데이터베이스 %d개</item>
+    </plurals>
+    <plurals name="boggart_db_count">
+        <item quantity="other">데이터베이스 %d개</item>
+    </plurals>
+    <string name="boggart_storage_changed_both">Boggart가 바꾼 %1$s, %2$s</string>
+    <plurals name="boggart_db_restore_all_message">
+        <item quantity="other">Boggart가 바꾼 데이터베이스 %d개를 처음 바꾸기 전으로 되돌립니다. 그 사이 앱이 쓴 행도 되돌아갑니다.</item>
+    </plurals>
+    <string name="boggart_db_changed_notice">Boggart가 이 데이터베이스를 바꿨습니다.</string>
+    <string name="boggart_db_restore_message">%1$s을(를) Boggart가 처음 바꾸기 전으로 되돌립니다. 그 사이 앱이 쓴 행도 되돌아갑니다.</string>
+    <string name="boggart_db_restored">데이터베이스를 되돌렸습니다</string>
+    <string name="boggart_db_unavailable">이 데이터베이스를 열지 못했습니다. %1$s</string>
+    <string name="boggart_db_empty">이 데이터베이스에는 테이블이 없습니다.</string>
+    <string name="boggart_db_table_empty">이 테이블에는 행이 없습니다.</string>
+    <string name="boggart_db_table_missing">이 테이블이 더는 없습니다.</string>
+    <string name="boggart_db_view_readonly">뷰라서 행을 고칠 수 없습니다.</string>
+    <string name="boggart_db_no_key">행을 찾을 rowid나 기본 키가 없는 테이블이라 여기서 행을 고칠 수 없습니다.</string>
+    <string name="boggart_db_page">%3$d개 중 %1$d–%2$d</string>
+    <string name="boggart_db_previous">이전</string>
+    <string name="boggart_db_next">다음</string>
+    <string name="boggart_db_row_title">행 %1$s</string>
+    <plurals name="boggart_db_blob">
+        <item quantity="other">BLOB, %d바이트</item>
+    </plurals>
+    <string name="boggart_db_blob_readonly">BLOB 값은 여기서 고칠 수 없습니다.</string>
+    <string name="boggart_db_error_integer">정수를 입력하세요.</string>
+    <string name="boggart_db_error_real">숫자를 입력하세요.</string>
+    <string name="boggart_db_delete_row">행 삭제</string>
+    <string name="boggart_db_delete_row_message">%1$s을(를) 지웁니다. 데이터베이스를 되돌리면 다시 생깁니다.</string>
+    <string name="boggart_db_row_saved">행을 저장했습니다</string>
+    <string name="boggart_db_row_deleted">행을 지웠습니다</string>
+    <string name="boggart_db_row_gone">그 사이 행이 바뀌었거나 없어져 아무것도 쓰지 않았습니다. 테이블을 다시 읽었습니다.</string>
+    <string name="boggart_db_failed">데이터베이스를 바꾸지 못했습니다: %1$s</string>
 </resources>

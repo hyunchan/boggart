@@ -9,6 +9,8 @@ import io.github.hyunchan.boggart.Override
 import io.github.hyunchan.boggart.Provenance
 import io.github.hyunchan.boggart.RequestMatcher
 import io.github.hyunchan.boggart.Rule
+import io.github.hyunchan.boggart.control.DatabaseEditor
+import io.github.hyunchan.boggart.control.DbValue
 import io.github.hyunchan.boggart.control.PrefValue
 import io.github.hyunchan.boggart.control.StorageBackend
 import io.github.hyunchan.boggart.control.StorageEditor
@@ -119,7 +121,17 @@ internal class FakeBoggartStore(exchanges: List<Exchange> = emptyList()) : Bogga
         storage.getValue(kind).restore(file, key)
     }
 
-    override suspend fun restoreAllStorage(): Int = storage.values.sumOf { it.restore().size }
+    override suspend fun restoreAllStorage(): Int = restoreAll(storage.values, databases)
+
+    /** 데이터베이스. 테스트가 [JdbcDatabaseBackend]로 채운다. */
+    override var databases: DatabaseEditor? = null
+
+    override suspend fun executeSql(database: String, sql: String, args: List<DbValue>): Long =
+        checkNotNull(databases).execute(database, sql, args).changedRows
+
+    override suspend fun restoreDatabase(database: String) {
+        checkNotNull(databases).restore(database)
+    }
 
     /** 빌드에 넣은 `storage.json` 내용. null이면 파일이 없다. */
     var presetsText: String? = null

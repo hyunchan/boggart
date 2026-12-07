@@ -21,6 +21,8 @@ import io.github.hyunchan.boggart.android.ui.common.BoggartStore
 import io.github.hyunchan.boggart.android.ui.common.BoggartTheme
 import io.github.hyunchan.boggart.android.ui.common.GlobalBoggartStore
 import io.github.hyunchan.boggart.android.ui.common.LocalBoggartStore
+import io.github.hyunchan.boggart.android.ui.db.DatabaseScreen
+import io.github.hyunchan.boggart.android.ui.db.TableScreen
 import io.github.hyunchan.boggart.android.ui.home.HomeScreen
 import io.github.hyunchan.boggart.android.ui.prefs.PrefsFileScreen
 import io.github.hyunchan.boggart.android.ui.ruleedit.RuleEditScreen
@@ -114,6 +116,7 @@ private fun BoggartNavigation(start: List<Screen>, restarts: Flow<List<Screen>>,
                     onOpenCall = { push(Screen.CallDetail(it)) },
                     onOpenRules = { push(Screen.Rules) },
                     onOpenStorageFile = { kind, name -> push(Screen.StorageFile(kind, name)) },
+                    onOpenDatabase = { push(Screen.Database(it)) },
                 )
             }
             entry<Screen.CallDetail> { screen ->
@@ -122,6 +125,10 @@ private fun BoggartNavigation(start: List<Screen>, restarts: Flow<List<Screen>>,
             entry<Screen.Rules> { RuleListScreen(onBack = ::pop, onOpenRule = { push(Screen.RuleEdit(it)) }) }
             entry<Screen.RuleEdit> { screen -> RuleEditScreen(screen.ruleId, onBack = ::pop) }
             entry<Screen.StorageFile> { screen -> PrefsFileScreen(screen.kind, screen.name, onBack = ::pop) }
+            entry<Screen.Database> { screen ->
+                DatabaseScreen(screen.name, onBack = ::pop, onOpenTable = { push(Screen.DatabaseTable(screen.name, it)) })
+            }
+            entry<Screen.DatabaseTable> { screen -> TableScreen(screen.database, screen.table, onBack = ::pop) }
         },
     )
 }

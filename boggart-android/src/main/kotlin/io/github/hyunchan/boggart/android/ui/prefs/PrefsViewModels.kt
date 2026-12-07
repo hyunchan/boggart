@@ -6,6 +6,7 @@ import io.github.hyunchan.boggart.android.R
 import io.github.hyunchan.boggart.android.ui.common.BoggartStore
 import io.github.hyunchan.boggart.android.ui.common.UiEffect
 import io.github.hyunchan.boggart.android.ui.common.UiMessage
+import io.github.hyunchan.boggart.control.Databases
 import io.github.hyunchan.boggart.control.PrefValue
 import io.github.hyunchan.boggart.control.StorageEditor
 import io.github.hyunchan.boggart.control.StorageKind
@@ -24,6 +25,12 @@ import kotlinx.coroutines.launch
 /** 파일 목록의 한 줄. [changedCount]는 Boggart가 바꾼 키 수(지운 키 포함). */
 internal data class PrefsFileRow(val name: String, val keyCount: Int, val changedCount: Int, val encrypted: Boolean)
 
+/**
+ * 데이터베이스 목록의 한 줄. [tableCount]는 열지 못하면 null이고 [error]에 이유가 있다.
+ * [changed]면 Boggart가 바꾼 뒤 되돌리지 않았다.
+ */
+internal data class DatabaseRow(val name: String, val tableCount: Int?, val changed: Boolean, val error: String? = null)
+
 /** 저장소 탭의 섹션 하나. [kind]는 저장 방식([StorageKind])이다. */
 internal data class StorageSection(val kind: String, val files: List<PrefsFileRow>)
 
@@ -31,6 +38,7 @@ internal data class StorageSection(val kind: String, val files: List<PrefsFileRo
  * [sections]는 켜진 저장 방식만, SharedPreferences · DataStore 순서다.
  * [presets]는 빌드에 넣은 저장소 프리셋이고, 파일 형식이 틀리면 [presetsError]에 이유가 있다.
  * [confirming]은 적용을 확인 중인 프리셋, [presetProblems]는 그 프리셋을 적용하지 못한 이유다.
+ * [databases]는 앱이 등록한 데이터베이스이고, [changedDatabases]는 그중 Boggart가 바꾼 수다.
  */
 internal data class StorageState(
     val loading: Boolean = true,
@@ -40,6 +48,8 @@ internal data class StorageState(
     val presetsError: String? = null,
     val confirming: StoragePreset? = null,
     val presetProblems: List<String> = emptyList(),
+    val databases: List<DatabaseRow> = emptyList(),
+    val changedDatabases: Int = 0,
 )
 
 internal sealed interface StorageIntent {
@@ -134,14 +144,37 @@ internal class StorageViewModel(private val store: BoggartStore) : ViewModel() {
                 }
                 StorageSection(kind, rows)
             }
+            val databases = databaseRows(store)
             mutableState.update {
-                it.copy(loading = false, sections = sections, changedCount = changedCount, presets = presets, presetsError = presetsError)
+                it.copy(
+                    loading = false,
+                    sections = sections,
+                    changedCount = changedCount,
+                    presets = presets,
+                    presetsError = presetsError,
+                    databases = databases,
+                    changedDatabases = databases.count { db -> db.changed },
+                )
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             mutableState.update { it.copy(loading = false) }
             effectChannel.send(UiEffect.Message(UiMessage(R.string.boggart_prefs_failed, listOf(e.message.orEmpty()))))
+        }
+    }
+}
+
+/** 등록한 데이터베이스마다 테이블 수. 하나를 열지 못해도 나머지는 보인다. */
+private suspend fun databaseRows(store: BoggartStore): List<DatabaseRow> {
+    val editor = store.databases ?: return emptyList()
+    return editor.backend.databases().sorted().map { name ->
+        try {
+            DatabaseRow(name, Databases.tables(editor.backend, name).size, editor.changed(name))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            DatabaseRow(name, null, editor.changed(name), e.message.orEmpty())
         }
     }
 }

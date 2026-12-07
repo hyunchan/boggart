@@ -71,6 +71,7 @@ import io.github.hyunchan.boggart.control.StoragePresetValue
 @Composable
 internal fun StorageScreen(
     onOpenFile: (kind: String, name: String) -> Unit,
+    onOpenDatabase: (name: String) -> Unit,
     snackbar: SnackbarHostState,
     modifier: Modifier = Modifier,
     viewModel: StorageViewModel = storeViewModel(::StorageViewModel),
@@ -85,6 +86,7 @@ internal fun StorageScreen(
     StorageContent(
         state,
         onOpenFile = onOpenFile,
+        onOpenDatabase = onOpenDatabase,
         onRestoreAll = { viewModel.onIntent(StorageIntent.RestoreAll) },
         onRestartApp = { viewModel.onIntent(StorageIntent.RestartApp) },
         onOpenPreset = { viewModel.onIntent(StorageIntent.OpenPreset(it)) },
@@ -102,6 +104,7 @@ internal fun StorageScreen(
 internal fun StorageContent(
     state: StorageState,
     onOpenFile: (kind: String, name: String) -> Unit,
+    onOpenDatabase: (name: String) -> Unit,
     onRestoreAll: () -> Unit,
     onRestartApp: () -> Unit,
     onOpenPreset: (StoragePreset) -> Unit,
@@ -112,10 +115,10 @@ internal fun StorageContent(
     var confirmRestore by remember { mutableStateOf(false) }
     var confirmRestart by remember { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxSize()) {
-        if (state.changedCount > 0) {
+        if (state.changedCount > 0 || state.changedDatabases > 0) {
             // 바꾼 값을 앱이 시작할 때만 읽으면 다시 시작해야 보이므로, 띠의 ⋮에 앱 다시 시작을 둔다.
             Notice(
-                pluralStringResource(R.plurals.boggart_prefs_changed_banner, state.changedCount, state.changedCount),
+                changedBanner(state.changedCount, state.changedDatabases),
                 action = stringResource(R.string.boggart_prefs_restore_all) to { confirmRestore = true },
                 menu = listOf(stringResource(R.string.boggart_restart_app) to { confirmRestart = true }),
             )
@@ -143,6 +146,14 @@ internal fun StorageContent(
                     HorizontalDivider()
                 }
             }
+            // 데이터베이스는 등록한 것만 보이므로 등록이 없으면 섹션도 없다.
+            if (state.databases.isNotEmpty()) {
+                item(key = "section:databases") { SectionHeader(stringResource(R.string.boggart_db_section)) }
+                items(state.databases, key = { "db:${it.name}" }) { database ->
+                    DatabaseRowItem(database, onClick = { onOpenDatabase(database.name) })
+                    HorizontalDivider()
+                }
+            }
         }
     }
     if (confirmRestore) {
@@ -150,7 +161,16 @@ internal fun StorageContent(
         AlertDialog(
             onDismissRequest = { confirmRestore = false },
             title = { Text(stringResource(R.string.boggart_riddikulus)) },
-            text = { Text(pluralStringResource(R.plurals.boggart_prefs_restore_all_message, state.changedCount, state.changedCount)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (state.changedCount > 0) {
+                        Text(pluralStringResource(R.plurals.boggart_prefs_restore_all_message, state.changedCount, state.changedCount))
+                    }
+                    if (state.changedDatabases > 0) {
+                        Text(pluralStringResource(R.plurals.boggart_db_restore_all_message, state.changedDatabases, state.changedDatabases))
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmRestore = false
@@ -170,6 +190,38 @@ internal fun StorageContent(
         )
     }
     state.confirming?.let { preset -> PresetDialog(preset, state.presetProblems, onApply = onApplyPreset, onDismiss = onDismissPreset) }
+}
+
+/** 띠 문구. 값과 데이터베이스 중 바뀐 것만 센다. */
+@Composable
+private fun changedBanner(values: Int, databases: Int): String = when {
+    databases == 0 -> pluralStringResource(R.plurals.boggart_prefs_changed_banner, values, values)
+    values == 0 -> pluralStringResource(R.plurals.boggart_db_changed_banner, databases, databases)
+    else -> stringResource(
+        R.string.boggart_storage_changed_both,
+        pluralStringResource(R.plurals.boggart_preset_values, values, values),
+        pluralStringResource(R.plurals.boggart_db_count, databases, databases),
+    )
+}
+
+@Composable
+private fun DatabaseRowItem(database: DatabaseRow, onClick: () -> Unit) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Text(database.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val muted = MaterialTheme.typography.labelMedium
+            database.tableCount?.let {
+                Text(pluralStringResource(R.plurals.boggart_db_tables, it, it), style = muted, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (database.changed) Text(stringResource(R.string.boggart_db_changed), style = muted, color = MaterialTheme.colorScheme.primary)
+        }
+        database.error?.let {
+            Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 
 @Composable
@@ -243,7 +295,7 @@ private fun presetLine(item: StoragePresetValue): String {
 
 /** 앱 다시 시작 확인. 메모리에만 있는 것(임시 규칙·캡처한 호출·모드·지연)이 사라지는 게 가장 큰 함정이라 꼭 적는다. */
 @Composable
-private fun RestartAppDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+internal fun RestartAppDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.boggart_restart_title)) },
@@ -658,7 +710,7 @@ private fun PrefInputError.message(): String = stringResource(
 
 /** 목록 위 안내 띠. 모드 안내 띠와 같은 옅은 모래색을 쓴다. [action]이 있으면 오른쪽에 버튼을 둔다. */
 @Composable
-private fun Notice(text: String, action: Pair<String, () -> Unit>? = null, menu: List<Pair<String, () -> Unit>> = emptyList()) {
+internal fun Notice(text: String, action: Pair<String, () -> Unit>? = null, menu: List<Pair<String, () -> Unit>> = emptyList()) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -693,7 +745,7 @@ private fun Notice(text: String, action: Pair<String, () -> Unit>? = null, menu:
 }
 
 @Composable
-private fun EmptyMessage(text: String) {
+internal fun EmptyMessage(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
@@ -705,7 +757,7 @@ private fun EmptyMessage(text: String) {
 
 /** 저장소 탭의 저장 방식 섹션 제목. 호출 목록의 엔드포인트 묶음 제목과 같은 모양이다. */
 @Composable
-private fun SectionHeader(text: String) {
+internal fun SectionHeader(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.titleSmall,

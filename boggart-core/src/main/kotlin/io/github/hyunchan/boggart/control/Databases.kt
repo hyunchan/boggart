@@ -184,7 +184,7 @@ public object Databases {
     internal fun isWithoutRowId(createSql: String): Boolean = WITHOUT_ROWID.containsMatchIn(createSql)
 
     /** 열 이름이 가리지 않은 rowid 별칭. 셋 다 가려지면 null(rowid를 읽을 수 없다). */
-    internal fun rowIdAlias(columns: List<String>): String? {
+    public fun rowIdAlias(columns: List<String>): String? {
         val names = columns.mapTo(HashSet()) { it.lowercase() }
         return ROWID_ALIASES.firstOrNull { it !in names }
     }

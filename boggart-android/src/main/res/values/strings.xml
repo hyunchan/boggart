@@ -375,4 +375,59 @@
         <item quantity="one">Changed 1 value</item>
         <item quantity="other">Changed %d values</item>
     </plurals>
+    <!-- 데이터베이스 -->
+    <string name="boggart_db_section">Databases</string>
+    <plurals name="boggart_db_tables">
+        <item quantity="one">1 table</item>
+        <item quantity="other">%d tables</item>
+    </plurals>
+    <plurals name="boggart_db_columns">
+        <item quantity="one">1 column</item>
+        <item quantity="other">%d columns</item>
+    </plurals>
+    <plurals name="boggart_db_rows">
+        <item quantity="one">1 row</item>
+        <item quantity="other">%d rows</item>
+    </plurals>
+    <string name="boggart_db_changed">changed</string>
+    <string name="boggart_db_view">view</string>
+    <plurals name="boggart_db_changed_banner">
+        <item quantity="one">Boggart has changed 1 database.</item>
+        <item quantity="other">Boggart has changed %d databases.</item>
+    </plurals>
+    <plurals name="boggart_db_count">
+        <item quantity="one">1 database</item>
+        <item quantity="other">%d databases</item>
+    </plurals>
+    <string name="boggart_storage_changed_both">Boggart has changed %1$s and %2$s.</string>
+    <plurals name="boggart_db_restore_all_message">
+        <item quantity="one">The database Boggart changed goes back to how it was before Boggart first changed it. Rows the app wrote since then go back too.</item>
+        <item quantity="other">The %d databases Boggart changed go back to how they were before Boggart first changed them. Rows the app wrote since then go back too.</item>
+    </plurals>
+    <string name="boggart_db_changed_notice">Boggart has changed this database.</string>
+    <string name="boggart_db_restore_message">%1$s goes back to how it was before Boggart first changed it. Rows the app wrote since then go back too.</string>
+    <string name="boggart_db_restored">Database restored</string>
+    <string name="boggart_db_unavailable">Couldn\'t open this database. %1$s</string>
+    <string name="boggart_db_empty">This database has no tables.</string>
+    <string name="boggart_db_table_empty">This table has no rows.</string>
+    <string name="boggart_db_table_missing">This table no longer exists.</string>
+    <string name="boggart_db_view_readonly">This is a view, so its rows can\'t be edited.</string>
+    <string name="boggart_db_no_key">This table has no rowid or primary key to find a row by, so its rows can\'t be edited here.</string>
+    <string name="boggart_db_page">%1$d–%2$d of %3$d</string>
+    <string name="boggart_db_previous">Previous</string>
+    <string name="boggart_db_next">Next</string>
+    <string name="boggart_db_row_title">Row %1$s</string>
+    <plurals name="boggart_db_blob">
+        <item quantity="one">BLOB, 1 byte</item>
+        <item quantity="other">BLOB, %d bytes</item>
+    </plurals>
+    <string name="boggart_db_blob_readonly">BLOB values can\'t be edited here.</string>
+    <string name="boggart_db_error_integer">Enter a whole number.</string>
+    <string name="boggart_db_error_real">Enter a number.</string>
+    <string name="boggart_db_delete_row">Delete row</string>
+    <string name="boggart_db_delete_row_message">%1$s will be deleted. Restoring the database brings it back.</string>
+    <string name="boggart_db_row_saved">Row saved</string>
+    <string name="boggart_db_row_deleted">Row deleted</string>
+    <string name="boggart_db_row_gone">The row had changed or gone, so nothing was written. The table has been reloaded.</string>
+    <string name="boggart_db_failed">Couldn\'t change the database: %1$s</string>
 </resources>

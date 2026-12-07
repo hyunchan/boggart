@@ -36,7 +36,7 @@ import io.github.hyunchan.boggart.android.ui.prefs.StorageScreen
 
 /**
  * 홈의 영역. 영역은 서로 같은 위계라 탭으로 오가고, 영역 안의 설정(네트워크의 모드·규칙 등)은 그 탭 안에 둔다.
- * 저장소는 저장 방식(SharedPreferences, 앞으로 DataStore·DB)을 탭이 아니라 탭 안의 섹션으로 나눈다.
+ * 저장소는 저장 방식(SharedPreferences·DataStore·데이터베이스)을 탭이 아니라 탭 안의 섹션으로 나눈다.
  */
 internal enum class HomeTab { Network, Storage }
 
@@ -48,9 +48,11 @@ internal fun HomeScreen(
     onOpenCall: (Long) -> Unit,
     onOpenRules: () -> Unit,
     onOpenStorageFile: (kind: String, name: String) -> Unit,
+    onOpenDatabase: (name: String) -> Unit,
 ) {
-    // 저장소에 켜진 저장 방식이 하나도 없으면(preferences = false) 영역이 하나라 탭을 두지 않는다.
-    val storageAvailable = LocalBoggartStore.current.storage.isNotEmpty()
+    // 저장소에 켜진 저장 방식도 등록한 데이터베이스도 없으면(preferences = false) 영역이 하나라 탭을 두지 않는다.
+    val store = LocalBoggartStore.current
+    val storageAvailable = store.storage.isNotEmpty() || store.databases != null
     var tab by rememberSaveable { mutableStateOf(initialTab) }
     val snackbar = remember { SnackbarHostState() }
     HomeContent(
@@ -62,7 +64,12 @@ internal fun HomeScreen(
     ) { selected, modifier ->
         when (selected) {
             HomeTab.Network -> CallListScreen(onOpenCall = onOpenCall, onOpenRules = onOpenRules, modifier = modifier)
-            HomeTab.Storage -> StorageScreen(onOpenFile = onOpenStorageFile, snackbar = snackbar, modifier = modifier)
+            HomeTab.Storage -> StorageScreen(
+                onOpenFile = onOpenStorageFile,
+                onOpenDatabase = onOpenDatabase,
+                snackbar = snackbar,
+                modifier = modifier,
+            )
         }
     }
 }
