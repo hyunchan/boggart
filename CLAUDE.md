@@ -10,7 +10,7 @@
 ## 규칙
 
 - 패키지는 `io.github.hyunchan.boggart`. 되돌리기 API 이름은 `riddikulus`.
-- core 모듈은 순수 JVM을 유지한다. 안드로이드·OkHttp·Ktor 의존을 core에 넣지 않는다.
+- core 모듈에는 안드로이드·OkHttp·Ktor 의존을 넣지 않고, KMP로 옮길 수 있게 JVM 전용 API(`java.*`, `Charsets`, `synchronized`, `System.` 등)도 쓰지 않는다(`checkCommonCode`가 막는다).
 - 공개 API를 바꾸면 `boggart-noop`도 같은 시그니처로 맞춘다(release 빌드는 noop으로 컴파일된다).
 - 화면은 화면별 MVI ViewModel(State·Intent·UiEffect), 라이브러리 없는 수동 DI(`LocalBoggartStore`), Navigation 3로 만든다.
 - 화면 용어: 규칙 출처는 임시·저장됨·프리셋, 조작은 빠른 편집·직접 편집·서버 대신 응답. 매일 보는 라벨은 비유 대신 "규칙"으로 쓴다.
@@ -18,7 +18,7 @@
 
 ## 검증
 
-- `./gradlew check` (테스트, ktlint, Compose 규칙, 샘플 release APK에 noop 외의 Boggart 클래스가 없는지)
+- `./gradlew check` (테스트, ktlint, Compose 규칙, core의 JVM 전용 API, 샘플 release APK에 noop 외의 Boggart 클래스가 없는지)
 - `./gradlew :sample:assembleDebug :sample:assembleRelease` (noop 호환 컴파일 확인)
 - 화면 동작은 `sample` 앱에서 프리셋을 켜 확인한다.
 
