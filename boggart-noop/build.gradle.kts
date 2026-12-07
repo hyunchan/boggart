@@ -31,6 +31,8 @@ dependencies {
     compileOnly(libs.ktor.client.core)
     // DataStore를 쓰는 앱만 withBoggart()를 부른다. 쓰지 않는 앱에는 아무것도 끌어들이지 않는다.
     compileOnly(libs.androidx.datastore.preferences)
+    // Room도 같다. 쓰는 앱만 withBoggart()를 부른다.
+    compileOnly(libs.androidx.room.runtime)
 
     testImplementation(kotlin("test-junit5"))
     testImplementation(libs.junit.jupiter)

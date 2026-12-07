@@ -16,6 +16,7 @@ import io.github.hyunchan.boggart.android.overlay.OverlayController
 import io.github.hyunchan.boggart.android.overlay.OverlayPlacement
 import io.github.hyunchan.boggart.control.BoggartControl
 import io.github.hyunchan.boggart.control.BoggartMcp
+import io.github.hyunchan.boggart.control.DatabaseBackend
 import io.github.hyunchan.boggart.control.StorageBackend
 import io.github.hyunchan.boggart.control.StorageEditor
 import io.github.hyunchan.boggart.control.StorageKind
@@ -198,6 +199,17 @@ public object BoggartAndroid {
     public fun registerStorage(kind: String, backend: StorageBackend) {
         extraBackends[kind] = backend
         extraEditors.remove(kind)
+    }
+
+    /** 다른 Boggart 모듈이 등록한 데이터베이스(Room). 등록이 곧 사용 의사라 설정으로 끄지 않는다. */
+    @Volatile
+    internal var databaseBackend: DatabaseBackend? = null
+        private set
+
+    /** 데이터베이스 창구를 둔다. `boggart-room`의 `withBoggart()`가 처음 등록할 때 부른다. */
+    @InternalBoggartApi
+    public fun registerDatabases(backend: DatabaseBackend) {
+        databaseBackend = backend
     }
 
     /** 프리셋 규칙. 설치 전이거나 `loadAssets = false`면 null. */
@@ -402,6 +414,7 @@ public object BoggartAndroid {
             storage = { storageEditors() },
             restartApp = { installedApp?.let { AppRestart.restartLater(it, RESTART_DELAY_MS) } ?: false },
             storagePresets = { storagePresets() },
+            databases = { databaseBackend },
         )
         val server = ControlServer(socketName, control, BoggartMcp(control)) { message, error -> Log.w(TAG, message, error) }
         if (!server.start()) return null

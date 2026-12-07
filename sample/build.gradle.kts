@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
 }
 
 private val sampleCompileSdk = 37
@@ -43,6 +44,7 @@ dependencies {
     debugImplementation(project(":boggart-okhttp"))
     debugImplementation(project(":boggart-ktor"))
     debugImplementation(project(":boggart-datastore"))
+    debugImplementation(project(":boggart-room"))
     releaseImplementation(project(":boggart-noop"))
 
     implementation(libs.okhttp)
@@ -52,6 +54,8 @@ dependencies {
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.room.runtime)
+    ksp(libs.androidx.room.compiler)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

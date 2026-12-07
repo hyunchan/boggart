@@ -71,6 +71,7 @@ dependencies {
     debugImplementation("io.github.hyunchan.boggart:boggart-okhttp:0.9.0") // if you use OkHttp or Retrofit
     debugImplementation("io.github.hyunchan.boggart:boggart-ktor:0.9.0")   // if you use Ktor
     debugImplementation("io.github.hyunchan.boggart:boggart-datastore:0.9.0") // if you use Preferences DataStore
+    debugImplementation("io.github.hyunchan.boggart:boggart-room:0.9.0")      // if you use Room
     releaseImplementation("io.github.hyunchan.boggart:boggart-noop:0.9.0")
 }
 ```
@@ -356,6 +357,29 @@ src/debug/assets/boggart/storage.json
 
 The presets appear at the top of the **Storage** tab. Tap one to see what it changes, then **Apply**, or **Apply and restart** for values the app reads at startup. A preset isn't switched on like a rule preset: it writes the values once, and the app can change them afterwards. **Restore all** puts back what it changed. Boggart checks every value before writing any (a DataStore must be registered and opened by the app, and an existing key keeps its type), so a preset is applied completely or not at all. Boggart reads the file each time, so an edited file shows up after you reinstall the app. If it can't read the file, the tab says why.
 
+### Room databases
+
+Boggart can also show what's in a Room database and run read-only SQL on it. Like DataStore, it needs one call where you build the database: add `boggart-room` ([dependencies](#1-add-the-dependencies)) and wrap it. `boggart-noop` has the same function.
+
+```kotlin
+val db = Room.databaseBuilder(context, AppDatabase::class.java, "app.db").build().withBoggart()  // shown as "app.db"
+```
+
+The name defaults to the database file name. An in-memory database needs one: `withBoggart("cache")`. Boggart uses the app's own connection rather than opening the file again. Databases built with `setDriver()` aren't supported yet; `GET /db` lists them with the reason.
+
+| Command | What it does |
+|---|---|
+| `GET /db` | Every registered database with its tables and views: each column's declared type, `notNull` and `primaryKey` (its position in the key, 0 if not part of it), and each table's row count. Room's own tables are left out |
+| `GET /db/{database}/tables/{table}` | One page of rows in rowid order. `limit` (default 50, up to 500) and `offset` pick the page. `rowids` gives each row's rowid |
+| `POST /db/{database}/query` | `{"sql": "SELECT …", "args": [42], "limit": 100}` runs one `SELECT` (or `WITH`, `VALUES`, `EXPLAIN`) statement and returns `columns` and `rows`. `?` placeholders take `args` in order. `truncated` is true if there were more rows than `limit` (up to 1000). The statement runs in a transaction that is rolled back, so it never changes data |
+
+```bash
+curl localhost:8765/db
+curl -X POST localhost:8765/db/app.db/query -d '{"sql": "SELECT id, name FROM user WHERE id = ?", "args": [42]}'
+```
+
+Each row is an array in column order. A BLOB is shown as `{"blob": "<base64>"}`.
+
 ## Controlling Boggart from the command line
 
 Everything the screens do can also be done over adb, without touching the UI. Each command takes and returns JSON, so AI agents and test scripts can drive Boggart directly: check which calls the app made, add or change rules, switch presets on and off, change the mode, and change [stored values](#changing-stored-values).
@@ -410,7 +434,7 @@ The same socket also speaks [MCP](https://modelcontextprotocol.io) at `/mcp`, so
 claude mcp add --transport http boggart http://localhost:8765/mcp
 ```
 
-Other clients that support Streamable HTTP servers take the same URL. The tools are `boggart_status`, `boggart_set_mode`, `boggart_set_delay`, `boggart_reset`, `boggart_restart_app`, `boggart_list_calls`, `boggart_get_call`, `boggart_wait_for_call`, `boggart_list_rules`, `boggart_put_rule`, `boggart_set_rule_enabled`, `boggart_delete_rule`, `boggart_import_rules`, `boggart_get_storage`, `boggart_put_value`, `boggart_delete_value` and `boggart_apply_storage_preset`. The server keeps no session, so it keeps working after the app restarts as long as the forward is in place. Run `adb forward` again after reconnecting the device.
+Other clients that support Streamable HTTP servers take the same URL. The tools are `boggart_status`, `boggart_set_mode`, `boggart_set_delay`, `boggart_reset`, `boggart_restart_app`, `boggart_list_calls`, `boggart_get_call`, `boggart_wait_for_call`, `boggart_list_rules`, `boggart_put_rule`, `boggart_set_rule_enabled`, `boggart_delete_rule`, `boggart_import_rules`, `boggart_get_storage`, `boggart_put_value`, `boggart_delete_value`, `boggart_apply_storage_preset`, `boggart_get_databases` and `boggart_query_database`. The server keeps no session, so it keeps working after the app restarts as long as the forward is in place. Run `adb forward` again after reconnecting the device.
 
 **Choosing between curl and MCP.** Agents that can run shell commands (such as Claude Code) and test scripts can use every feature with the curl commands above. MCP is useful in clients without a shell, or when you want inputs checked against the rule schema. The tool definitions, rule schema included, come to about 21 KB, and depending on the client they may stay in the session's context throughout.
 
@@ -503,6 +527,12 @@ curl -X PUT localhost:8765/storage/dataStore/userPrefs/show_ids -d '{"type": "bo
 ```
 
 The **Storage** tab also has two [storage presets](#storage-presets) that set all three values: **First launch** and **Returning user**.
+
+The ☆ next to each to-do stars it in a Room table `star` in the database `sample.db`, registered with `withBoggart()`, to try [Room databases](#room-databases):
+
+```bash
+curl -X POST localhost:8765/db/sample.db/query -d '{"sql": "SELECT * FROM star"}'
+```
 
 ## Known limitations
 

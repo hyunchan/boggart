@@ -54,7 +54,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://repo1.maven.org/maven2/io/githu
 
 두 커밋은 서로 영향이 없어 순서는 상관없다.
 
-1. README 의존성 버전: 두 README의 설치 예시(`boggart-android`·`boggart-okhttp`·`boggart-ktor`·`boggart-datastore`·`boggart-noop`)를 새 버전으로 바꾼다.
+1. README 의존성 버전: 두 README의 설치 예시(`boggart-android`·`boggart-okhttp`·`boggart-ktor`·`boggart-datastore`·`boggart-room`·`boggart-noop`)를 새 버전으로 바꾼다.
    - 커밋: `chore : README 의존성 버전을 <버전>으로 올린다`
 2. 개발 버전: `gradle.properties`의 `VERSION_NAME`을 다음 패치 SNAPSHOT(`0.2.0` → `0.2.1-SNAPSHOT`)으로 바꾼다.
    - 커밋: `chore : 개발 버전을 <다음 버전>-SNAPSHOT으로 올린다`

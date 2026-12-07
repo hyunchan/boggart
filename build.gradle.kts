@@ -11,6 +11,7 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.maven.publish) apply false
     alias(libs.plugins.ktlint) apply false
+    alias(libs.plugins.ksp) apply false
 }
 
 allprojects {
@@ -25,6 +26,7 @@ private val moduleDescriptions = mapOf(
     "boggart-ktor" to "Boggart for Ktor: an HttpClientEngine wrapper.",
     "boggart-android" to "Boggart for Android: asset presets, saved rules, rule and SharedPreferences screens, remote control and the floating bubble.",
     "boggart-datastore" to "Boggart for DataStore: register a Preferences DataStore with withBoggart() to view, change and restore it.",
+    "boggart-room" to "Boggart for Room: register a Room database with withBoggart() to browse and query it.",
     "boggart-noop" to "No-op Boggart for release builds (releaseImplementation).",
 )
 

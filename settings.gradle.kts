@@ -22,6 +22,7 @@ include(
     ":boggart-ktor",
     ":boggart-android",
     ":boggart-datastore",
+    ":boggart-room",
     ":boggart-noop",
     ":sample",
 )

@@ -71,6 +71,7 @@ dependencies {
     debugImplementation("io.github.hyunchan.boggart:boggart-okhttp:0.9.0") // OkHttp·Retrofit을 쓰면
     debugImplementation("io.github.hyunchan.boggart:boggart-ktor:0.9.0")   // Ktor를 쓰면
     debugImplementation("io.github.hyunchan.boggart:boggart-datastore:0.9.0") // Preferences DataStore를 쓰면
+    debugImplementation("io.github.hyunchan.boggart:boggart-room:0.9.0")      // Room을 쓰면
     releaseImplementation("io.github.hyunchan.boggart:boggart-noop:0.9.0")
 }
 ```
@@ -356,6 +357,29 @@ src/debug/assets/boggart/storage.json
 
 프리셋은 **저장소** 탭 맨 위에 보입니다. 누르면 바뀔 값을 보여 주고, **적용** 또는 시작할 때 읽는 값을 위한 **적용 후 다시 시작**을 고릅니다. 규칙 프리셋처럼 켜 두는 것이 아니라 값을 한 번 쓰는 것이라, 그 뒤에 앱이 값을 바꿀 수 있습니다. **모두 되돌리기**로 바뀐 값이 원래대로 돌아갑니다. Boggart는 쓰기 전에 모든 값을 확인하므로(DataStore는 등록되고 앱이 연 상태여야 하고, 이미 있는 키는 타입을 유지) 프리셋은 모두 적용되거나 하나도 적용되지 않습니다. 파일은 열 때마다 다시 읽으므로 고친 파일은 앱을 다시 설치하면 보입니다. 파일을 읽지 못하면 탭에 이유가 나옵니다.
 
+### Room 데이터베이스
+
+Room 데이터베이스의 내용을 보고 읽기 전용 SQL을 실행할 수도 있습니다. DataStore처럼 만드는 자리에서 한 번 등록합니다. `boggart-room`을 추가하고([의존성](#1-의존성-추가)) 감싸면 됩니다. `boggart-noop`에도 같은 함수가 있습니다.
+
+```kotlin
+val db = Room.databaseBuilder(context, AppDatabase::class.java, "app.db").build().withBoggart()  // "app.db"로 보임
+```
+
+이름을 생략하면 데이터베이스 파일 이름을 씁니다. 인메모리 데이터베이스는 이름을 줘야 합니다: `withBoggart("cache")`. Boggart는 파일을 따로 열지 않고 앱의 연결을 그대로 씁니다. `setDriver()`로 만든 데이터베이스는 아직 지원하지 않으며, `GET /db`에 이유와 함께 보입니다.
+
+| 명령 | 동작 |
+|---|---|
+| `GET /db` | 등록한 데이터베이스마다 테이블과 뷰. 열마다 선언한 타입, `notNull`, `primaryKey`(기본 키 안의 순서, 기본 키가 아니면 0), 테이블마다 행 수. Room이 쓰는 테이블은 뺍니다 |
+| `GET /db/{database}/tables/{table}` | rowid 순서로 행 한 페이지. `limit`(기본 50, 최대 500)와 `offset`으로 페이지를 고릅니다. `rowids`는 행마다의 rowid |
+| `POST /db/{database}/query` | `{"sql": "SELECT …", "args": [42], "limit": 100}`로 `SELECT`(또는 `WITH`, `VALUES`, `EXPLAIN`) 문장 하나를 실행해 `columns`와 `rows`를 돌려줍니다. `?` 자리에 `args`가 차례로 들어갑니다. 행이 `limit`(최대 1000)보다 많으면 `truncated`가 true입니다. 문장은 되돌리는 트랜잭션 안에서 실행되므로 데이터를 바꾸지 않습니다 |
+
+```bash
+curl localhost:8765/db
+curl -X POST localhost:8765/db/app.db/query -d '{"sql": "SELECT id, name FROM user WHERE id = ?", "args": [42]}'
+```
+
+행은 열 순서의 배열입니다. BLOB은 `{"blob": "<base64>"}`로 보입니다.
+
 ## 명령줄로 제어하기
 
 화면에서 하는 일은 UI 없이 adb로도 할 수 있습니다. 명령은 모두 JSON을 주고받으므로 AI 에이전트나 테스트 스크립트가 Boggart를 직접 다룰 수 있습니다. 앱이 보낸 호출을 확인하고, 규칙을 추가·수정하고, 프리셋을 켜고 끄고, 모드를 바꾸고, [저장된 값](#저장된-값-바꾸기)을 바꿀 수 있습니다.
@@ -410,7 +434,7 @@ curl -X POST localhost:8765/reset
 claude mcp add --transport http boggart http://localhost:8765/mcp
 ```
 
-Streamable HTTP 서버를 지원하는 다른 클라이언트도 같은 주소를 씁니다. 도구는 `boggart_status`, `boggart_set_mode`, `boggart_set_delay`, `boggart_reset`, `boggart_restart_app`, `boggart_list_calls`, `boggart_get_call`, `boggart_wait_for_call`, `boggart_list_rules`, `boggart_put_rule`, `boggart_set_rule_enabled`, `boggart_delete_rule`, `boggart_import_rules`, `boggart_get_storage`, `boggart_put_value`, `boggart_delete_value`, `boggart_apply_storage_preset`입니다. 서버가 세션을 두지 않으므로 forward가 살아 있는 한 앱이 재시작돼도 그대로 동작합니다. 기기를 다시 연결했다면 `adb forward`를 다시 실행합니다.
+Streamable HTTP 서버를 지원하는 다른 클라이언트도 같은 주소를 씁니다. 도구는 `boggart_status`, `boggart_set_mode`, `boggart_set_delay`, `boggart_reset`, `boggart_restart_app`, `boggart_list_calls`, `boggart_get_call`, `boggart_wait_for_call`, `boggart_list_rules`, `boggart_put_rule`, `boggart_set_rule_enabled`, `boggart_delete_rule`, `boggart_import_rules`, `boggart_get_storage`, `boggart_put_value`, `boggart_delete_value`, `boggart_apply_storage_preset`, `boggart_get_databases`, `boggart_query_database`입니다. 서버가 세션을 두지 않으므로 forward가 살아 있는 한 앱이 재시작돼도 그대로 동작합니다. 기기를 다시 연결했다면 `adb forward`를 다시 실행합니다.
 
 **curl과 MCP 중 고르기.** 셸 명령을 실행할 수 있는 에이전트(Claude Code 등)나 테스트 스크립트라면 위의 curl 명령만으로 모든 기능을 쓸 수 있습니다. MCP는 셸이 없는 클라이언트에서 쓰거나, 규칙 스키마로 입력을 검증받고 싶을 때 유용합니다. 도구 정의는 규칙 스키마를 포함해 약 21KB이고, 클라이언트에 따라 이 정의가 세션 컨텍스트에 계속 실릴 수 있습니다.
 
@@ -503,6 +527,12 @@ curl -X PUT localhost:8765/storage/dataStore/userPrefs/show_ids -d '{"type": "bo
 ```
 
 **저장소** 탭에는 이 세 값을 함께 바꾸는 [저장소 프리셋](#저장소-프리셋) **First launch**와 **Returning user**도 있습니다.
+
+할 일마다 있는 ☆는 `withBoggart()`로 등록한 데이터베이스 `sample.db`의 Room 테이블 `star`에 별표를 남깁니다. [Room 데이터베이스](#room-데이터베이스)를 해 볼 때 씁니다:
+
+```bash
+curl -X POST localhost:8765/db/sample.db/query -d '{"sql": "SELECT * FROM star"}'
+```
 
 ## 알려진 제약
 

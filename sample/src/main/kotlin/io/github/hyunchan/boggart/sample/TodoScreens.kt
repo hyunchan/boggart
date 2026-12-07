@@ -62,6 +62,9 @@ fun TodoListScreen(onOpen: (Int) -> Unit, modifier: Modifier = Modifier) {
     val hideCompleted by remember { SamplePrefs.hideCompleted(context) }.collectAsState(initial = false)
     val launchCount = remember { SamplePrefs.launchCount(context) }
     val showIds by remember { UserPrefs.showIds(context) }.collectAsState(initial = true)
+    val stars = remember { SampleDatabase.get(context).stars() }
+    val starred by remember { stars.starredIds() }.collectAsState(initial = emptyList())
+    val scope = rememberCoroutineScope()
     LaunchedEffect(attempt) {
         if (!refreshing) state = LoadState.Loading
         state = load { Network.todos() }
@@ -105,7 +108,16 @@ fun TodoListScreen(onOpen: (Int) -> Unit, modifier: Modifier = Modifier) {
                     val shown = if (hideCompleted) current.value.filterNot { it.completed } else current.value
                     LazyColumn(modifier = Modifier.fillMaxSize()) {
                         items(shown, key = { it.id }) { todo ->
-                            TodoRow(todo, showId = showIds, onClick = { onOpen(todo.id) })
+                            val isStarred = todo.id in starred
+                            TodoRow(
+                                todo,
+                                showId = showIds,
+                                starred = isStarred,
+                                onClick = { onOpen(todo.id) },
+                                onToggleStar = {
+                                    scope.launch { if (isStarred) stars.unstar(todo.id) else stars.star(Star(todo.id, System.currentTimeMillis())) }
+                                },
+                            )
                             HorizontalDivider()
                         }
                     }
@@ -117,7 +129,7 @@ fun TodoListScreen(onOpen: (Int) -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun TodoRow(todo: Todo, showId: Boolean, onClick: () -> Unit) {
+private fun TodoRow(todo: Todo, showId: Boolean, starred: Boolean, onClick: () -> Unit, onToggleStar: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -129,6 +141,10 @@ private fun TodoRow(todo: Todo, showId: Boolean, onClick: () -> Unit) {
         }
         Text(todo.title, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (showId) Text("#${todo.id}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val starLabel = stringResource(if (starred) R.string.unstar else R.string.star)
+        TextButton(onClick = onToggleStar, modifier = Modifier.semantics { contentDescription = starLabel }) {
+            Text(if (starred) "★" else "☆", color = MaterialTheme.colorScheme.primary)
+        }
     }
 }
 

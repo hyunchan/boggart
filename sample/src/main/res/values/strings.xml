@@ -7,6 +7,8 @@
     <string name="hide_completed">Hide done</string>
     <string name="show_completed">Show all</string>
     <string name="open_boggart">Boggart</string>
+    <string name="star">Star</string>
+    <string name="unstar">Remove star</string>
     <string name="back">Back</string>
     <string name="empty_title">No to-dos</string>
     <string name="empty_message">New to-dos will appear here.</string>

@@ -185,6 +185,7 @@ public class BoggartMcp(private val control: BoggartControl) {
             boggart_get_storage, boggart_put_value and boggart_delete_value read and change what the app saved
             (kind: sharedPreferences or dataStore); boggart_reset puts the changed values back.
             boggart_apply_storage_preset writes a prepared set of values listed under presets in boggart_get_storage.
+            boggart_get_databases lists the app's databases with their tables and columns; boggart_query_database runs a read-only SELECT.
             A value the app reads only at startup takes effect after the app restarts: call boggart_restart_app (the app must be on screen),
             then boggart_status until it answers again. Restarting clears temporary rules, captured calls, the mode and the delay.
         """.trimIndent()

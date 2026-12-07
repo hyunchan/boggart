@@ -40,6 +40,7 @@ import kotlinx.serialization.json.putJsonObject
  * @param restartApp 앱을 다시 시작하도록 예약한다. 응답이 나간 뒤에 다시 시작해야 하므로 바로 돌아온다.
  *   앱이 화면에 보이지 않아 다시 띄울 수 없으면 false. 다시 시작을 지원하지 않는 플랫폼이면 null.
  * @param storagePresets 빌드에 넣은 저장소 프리셋([StoragePresetsJson]). 형식이 틀리면 [IllegalArgumentException]을 던진다.
+ * @param databases 앱이 등록한 데이터베이스. 등록이 없으면 null.
  */
 public class BoggartControl(
     private val engine: BoggartEngine = Boggart.engine,
@@ -50,6 +51,7 @@ public class BoggartControl(
     private val storage: () -> Map<String, StorageEditor> = { emptyMap() },
     private val restartApp: (() -> Boolean)? = null,
     private val storagePresets: suspend () -> List<StoragePreset> = { emptyList() },
+    private val databases: () -> DatabaseBackend? = { null },
 ) {
     private val log get() = engine.exchangeLog
 
@@ -328,6 +330,57 @@ public class BoggartControl(
             params = listOf(ControlParam("id", "path", "Preset id.", required = true)),
             tool = ControlTool("boggart_apply_storage_preset"),
         ) { applyPreset(it) },
+        ControlCommand(
+            "db.list",
+            "GET",
+            "/db",
+            "Every database the app registered with withBoggart(), with its tables and views: each column's declared type, " +
+                "notNull and primaryKey (position in the key, 0 if not part of it), and each table's row count. " +
+                "Room's own tables are left out.",
+            tool = ControlTool("boggart_get_databases"),
+        ) { listDatabases() },
+        ControlCommand(
+            "db.rows",
+            "GET",
+            "/db/{database}/tables/{table}",
+            "One page of a table's rows, in rowid order. 'rowids' gives each row's rowid; views and WITHOUT ROWID tables have none.",
+            params = listOf(
+                DATABASE_PARAM,
+                ControlParam("table", "path", "Table or view name.", required = true),
+                ControlParam("limit", "query", "Rows per page, 1..$MAX_PAGE_ROWS (default $DEFAULT_PAGE_ROWS).", type = "integer"),
+                ControlParam("offset", "query", "Rows to skip (default 0).", type = "integer"),
+            ),
+        ) { tableRows(it) },
+        ControlCommand(
+            "db.query",
+            "POST",
+            "/db/{database}/query",
+            "Run one read-only SQL statement (SELECT, WITH ... SELECT, VALUES or EXPLAIN) on a registered database. Returns " +
+                "'columns' and 'rows' (each row an array in column order; a BLOB is {\"blob\": base64}). Bind values with ? and " +
+                "'args'. Nothing is changed: the statement runs in a transaction that is rolled back.",
+            params = listOf(DATABASE_PARAM),
+            body = """{"sql": "SELECT ...", "args"?: [values], "limit"?: 1..$MAX_QUERY_ROWS}""",
+            tool = ControlTool(
+                "boggart_query_database",
+                bodyProperties = mapOf(
+                    "sql" to buildJsonObject {
+                        put("type", "string")
+                        put("description", "One SELECT statement. Table and column names are in boggart_get_databases.")
+                    },
+                    "args" to buildJsonObject {
+                        put("type", "array")
+                        put("description", "Values for the ? placeholders, in order: strings, numbers, true/false, null.")
+                    },
+                    "limit" to buildJsonObject {
+                        put("type", "integer")
+                        put("minimum", 1)
+                        put("maximum", MAX_QUERY_ROWS)
+                        put("description", "Most rows to return (default $DEFAULT_QUERY_ROWS). 'truncated' is true if there were more.")
+                    },
+                ),
+                requiredBody = listOf("sql"),
+            ),
+        ) { queryDatabase(it) },
     )
 
     /** [request]를 처리한다. 실패도 예외가 아니라 오류 응답으로 돌려준다. */
@@ -819,6 +872,114 @@ public class BoggartControl(
         }
     }
 
+    // ---- 데이터베이스 ----
+
+    private suspend fun listDatabases(): JsonObject {
+        val backend = databases() ?: return buildJsonObject { put("databases", JsonArray(emptyList())) }
+        return buildJsonObject {
+            put(
+                "databases",
+                JsonArray(
+                    backend.databases().sorted().map { name ->
+                        buildJsonObject {
+                            put("name", name)
+                            try {
+                                put("tables", JsonArray(Databases.tables(backend, name).map(DbJson::table)))
+                            } catch (e: IllegalArgumentException) {
+                                put("tables", JsonArray(emptyList()))
+                                put("error", e.message.orEmpty())
+                            } catch (e: DatabaseSqlException) {
+                                put("tables", JsonArray(emptyList()))
+                                put("error", e.message.orEmpty())
+                            }
+                        }
+                    },
+                ),
+            )
+        }
+    }
+
+    private suspend fun tableRows(call: ControlCall): JsonObject {
+        val (backend, database) = call.database()
+        val table = call.pathParams.getValue("table")
+        val limit = call.longParam("limit") ?: DEFAULT_PAGE_ROWS.toLong()
+        val offset = call.longParam("offset") ?: 0
+        if (limit !in 1..MAX_PAGE_ROWS) throw badRequest("'limit' must be 1..$MAX_PAGE_ROWS.")
+        if (offset < 0) throw badRequest("'offset' can't be negative.")
+        val page = usingDatabase {
+            try {
+                Databases.rows(backend, database, table, limit.toInt(), offset)
+            } catch (_: NoSuchElementException) {
+                throw ControlException(404, "TABLE_NOT_FOUND", "No table '$table' in '$database'. GET /db lists them.")
+            }
+        }
+        return buildJsonObject {
+            put("database", database)
+            put("table", table)
+            page.table.rows?.let { put("total", it) }
+            put("offset", offset)
+            put("columns", JsonArray(page.columns.map(::JsonPrimitive)))
+            put("rows", JsonArray(page.rows.map(DbJson::row)))
+            page.rowIds?.let { ids -> put("rowids", JsonArray(ids.map(::JsonPrimitive))) }
+        }
+    }
+
+    private suspend fun queryDatabase(call: ControlCall): JsonObject {
+        val (backend, database) = call.database()
+        val body = call.jsonBody()
+        requireOnlyKeys(body, "sql", "args", "limit")
+        val sql = (body["sql"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: throw badRequest("Body needs 'sql', a string.")
+        val keyword = try {
+            SqlText.singleStatementKeyword(sql)
+        } catch (e: IllegalArgumentException) {
+            throw badRequest(e.message.orEmpty())
+        } ?: throw badRequest("'sql' is empty.")
+        if (keyword !in READ_KEYWORDS) {
+            throw ControlException(400, "NOT_A_QUERY", "query only reads data. Start the statement with ${READ_KEYWORDS.joinToString(", ")}.")
+        }
+        val args = when (val given = body["args"]) {
+            null -> emptyList()
+            is JsonArray -> try {
+                given.map(DbJson::arg)
+            } catch (e: IllegalArgumentException) {
+                throw badRequest(e.message.orEmpty())
+            }
+            else -> throw badRequest("'args' must be an array.")
+        }
+        val limit = when (val given = body["limit"]) {
+            null -> DEFAULT_QUERY_ROWS
+            else -> (given as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.takeIf { it in 1..MAX_QUERY_ROWS }?.toInt()
+                ?: throw badRequest("'limit' must be a whole number from 1 to $MAX_QUERY_ROWS.")
+        }
+        val result = usingDatabase { backend.query(database, sql, args, limit) }
+        return buildJsonObject {
+            put("database", database)
+            put("columns", JsonArray(result.columns.map(::JsonPrimitive)))
+            put("rows", JsonArray(result.rows.map(DbJson::row)))
+            put("truncated", result.truncated)
+        }
+    }
+
+    private suspend fun ControlCall.database(): Pair<DatabaseBackend, String> {
+        val backend = databases() ?: throw ControlException(
+            409,
+            "DATABASE_DISABLED",
+            "No database is registered in this app. Register a Room database with withBoggart() from boggart-room.",
+        )
+        val name = pathParams.getValue("database")
+        if (name !in backend.databases()) throw ControlException(404, "DATABASE_NOT_FOUND", "No database '$name'. GET /db lists them.")
+        return backend to name
+    }
+
+    /** 백엔드 약속의 실패를 응답으로 바꾼다. 열 수 없는 데이터베이스는 409, SQL 오류는 400. */
+    private inline fun <T> usingDatabase(block: () -> T): T = try {
+        block()
+    } catch (e: IllegalArgumentException) {
+        throw ControlException(409, "DATABASE_UNAVAILABLE", e.message.orEmpty())
+    } catch (e: DatabaseSqlException) {
+        throw ControlException(400, "SQL_ERROR", e.message.orEmpty())
+    }
+
     // ---- 공통 ----
 
     private fun ControlCall.jsonBody(): JsonObject {
@@ -887,6 +1048,12 @@ public class BoggartControl(
             required = true,
         )
         val KEY_PARAM = ControlParam("key", "path", "Key in the file.", required = true)
+        val DATABASE_PARAM = ControlParam("database", "path", "Database name, as registered with withBoggart() (GET /db lists them).", required = true)
+        const val DEFAULT_PAGE_ROWS = 50
+        const val MAX_PAGE_ROWS = 500
+        const val DEFAULT_QUERY_ROWS = 100
+        const val MAX_QUERY_ROWS = 1000
+        val READ_KEYWORDS = listOf("SELECT", "WITH", "VALUES", "EXPLAIN")
         val VALUE_BODY = """{"type"?: ${PrefValue.TYPE_NAMES.joinToString(" | ") { "\"$it\"" }}, "value": <value>}"""
         const val RULE_BODY = """A rule as in rules.json: {"name"?, "matcher"?: {"method", "host", "path", "query", "headers"}, """ +
             """"override": {"type": "replace" | "patch" | "jsonPatch" | "fail", ...}, "enabled"?}. The id comes from the path."""
